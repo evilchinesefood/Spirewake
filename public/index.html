@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0d0c13">
+  <title>Twin Spire CTF</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='5' fill='%2312121a'/%3E%3Cpath d='M4 25 14 5l2 8-6 12zm10 0L24 5l3 20h-6l1-8-4 8z' fill='%23ffc45b'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+  <script type="importmap">{"imports":{"three":"/vendor/three.module.js"}}</script>
+  <script type="module" src="/client.js"></script>
+</head>
+<body data-screen="lobby">
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="mark" viewBox="0 0 34 30"><path fill="currentColor" d="M0 27 13 2l2.7 9.4L7 27zm13 0L26 2l5 25h-7l.4-11.3L18.9 27z"/></symbol>
+    <symbol id="sound" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14"/></symbol>
+    <symbol id="mute" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 9l6 6m0-6-6 6"/></symbol>
+    <symbol id="keys" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="13" rx="2"/><path d="M5 10h1m2 0h1m2 0h1m2 0h1m2 0h1M5 13h1m2 0h1m2 0h1m2 0h1m2 0h1m-11 3h8"/></symbol>
+    <symbol id="link" viewBox="0 0 24 24"><path d="m10 14 4-4m-6 2-2 2a3.6 3.6 0 1 0 5 5l3-3m2-4 2-2a3.6 3.6 0 1 0-5-5l-3 3"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
+    <symbol id="flag" viewBox="0 0 24 24"><path d="M5 21V3m0 1h13l-3 4 3 4H5"/></symbol>
+    <symbol id="cross" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  </svg>
+  <canvas id="world" tabindex="-1" aria-label="Twin Spire three-dimensional capture the flag arena"></canvas>
+  <div id="veil" aria-hidden="true"></div>
+
+  <header id="menu-bar">
+    <div class="brand"><svg class="brand-mark" aria-hidden="true"><use href="#mark"/></svg><span id="menu-location">Private lobby</span></div>
+    <nav aria-label="Game menu">
+      <button class="quiet" id="audio-toggle" type="button" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#sound"/></svg><span>Sound on</span></button>
+      <button class="quiet" id="controls-open" type="button"><svg class="icon" aria-hidden="true"><use href="#keys"/></svg><span>Controls</span></button>
+    </nav>
+  </header>
+
+  <main id="lobby">
+    <div class="intro">
+      <div class="eyebrow"><span class="dash" aria-hidden="true"></span>4v4 <span class="slash">/</span> Capture the flag</div>
+      <h1 aria-label="Twin Spire CTF"><span>Twin</span><span>Spire <small>CTF</small></span></h1>
+      <p class="deck">Steal the enemy flag and bring it home.<br>First team to three captures wins.</p>
+      <form id="join-form">
+        <div class="name-box"><label for="callsign">Player name</label><input id="callsign" type="text" maxlength="20" value="Pilot" placeholder="Pilot" autocomplete="off" spellcheck="false" enterkeyhint="go"></div>
+        <button class="primary" id="play" type="submit" disabled><span>Play</span><svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></button>
+      </form>
+      <p class="feedback" id="lobby-feedback" role="status"></p>
+    </div>
+  </main>
+
+  <footer id="menu-footer">
+    <div class="room-info"><span class="room-dot" aria-hidden="true"></span><span class="room-tag">Room</span><strong id="room-code"></strong><span class="rule"></span><button type="button" id="invite"><svg class="icon" aria-hidden="true"><use href="#link"/></svg><span>Copy invite</span></button></div>
+    <span class="footer-hint">Desktop <span class="slash">/</span> Keyboard &amp; mouse</span>
+  </footer>
+
+  <section id="hud" aria-label="Match status" hidden>
+    <div class="hud-score" aria-label="Team captures and flags">
+      <div class="team-score red"><div><b>Red</b><span id="red-flag">Home</span></div><strong id="red-score">0</strong></div>
+      <div class="goal"><svg class="icon" aria-hidden="true"><use href="#flag"/></svg><span>To 3</span></div>
+      <div class="team-score blue"><strong id="blue-score">0</strong><div><b>Blue</b><span id="blue-flag">Home</span></div></div>
+    </div>
+    <div id="objective"></div>
+    <div id="scope" hidden aria-hidden="true"></div>
+    <div id="crosshair" aria-hidden="true"><i></i></div>
+    <div id="damage" aria-hidden="true"></div>
+    <p id="announcement" role="status"></p>
+    <div id="vitals"><div class="hud-label" id="allegiance"></div><div class="health"><span class="health-mark" aria-hidden="true">+</span><strong id="hp">100</strong><span>HP</span></div><div class="health-track" role="meter" aria-label="Health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i></i></div></div>
+    <div id="loadout"><div class="hud-label">Equipped</div><strong id="weapon-name">Shock rifle</strong><div class="weapon-slots" aria-label="Weapon slots"><span data-slot="1">1</span><span data-slot="2">2</span><span data-slot="3">3</span></div></div>
+  </section>
+
+  <section id="respawn-panel" hidden aria-live="polite"><p class="eyebrow">Eliminated</p><h2>Respawning</h2><p id="respawn-time"></p></section>
+
+  <section id="pause" class="menu-panel" hidden aria-label="Mouse released">
+    <div class="eyebrow"><span class="dash" aria-hidden="true"></span>Mouse released</div>
+    <h2>Match menu</h2><p>The match is still live.</p>
+    <button class="primary" type="button" id="resume">Resume<svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></button>
+    <button class="text-button" type="button" id="leave">Leave match</button>
+    <p id="lock-feedback" role="status" class="feedback"></p>
+  </section>
+
+  <section id="scores" hidden aria-label="Scoreboard">
+    <div class="board">
+      <p class="eyebrow" id="board-kicker">Capture the flag</p><h2 id="board-title">Scoreboard</h2>
+      <div class="teams">
+        <section class="board-team red"><header><strong>Red team</strong><b id="board-red-score">0</b></header><table aria-label="Red team"><thead><tr><th>Player</th><th><abbr title="Captures">Cap</abbr></th><th><abbr title="Eliminations">Elim</abbr></th><th><abbr title="Deaths">D</abbr></th></tr></thead><tbody id="board-red"></tbody></table></section>
+        <section class="board-team blue"><header><strong>Blue team</strong><b id="board-blue-score">0</b></header><table aria-label="Blue team"><thead><tr><th>Player</th><th><abbr title="Captures">Cap</abbr></th><th><abbr title="Eliminations">Elim</abbr></th><th><abbr title="Deaths">D</abbr></th></tr></thead><tbody id="board-blue"></tbody></table></section>
+      </div><p class="board-footer" id="board-footer"></p>
+    </div>
+  </section>
+
+  <dialog id="controls-dialog" aria-labelledby="controls-heading">
+    <div class="dialog-head"><h2 id="controls-heading">Controls</h2><button class="icon-button" type="button" data-close aria-label="Close controls"><svg class="icon"><use href="#cross"/></svg></button></div>
+    <dl class="bindings"><div><dt>Move / aim</dt><dd>W A S D <span>/</span> Mouse</dd></div><div><dt>Fire / alternate</dt><dd>Left <span>/</span> Right click</dd></div><div><dt>Sniper zoom</dt><dd>Hold right click</dd></div><div><dt>Jump / double jump</dt><dd>Space <span>/</span> Space again</dd></div><div><dt>Dodge</dt><dd>Double-tap movement</dd></div><div><dt>Switch weapons</dt><dd>1 2 3 <span>/</span> Wheel</dd></div><div><dt>Scoreboard</dt><dd>Hold Tab</dd></div><div><dt>Release mouse</dt><dd>Esc</dd></div></dl>
+  </dialog>
+  <dialog id="invite-dialog" aria-labelledby="invite-heading"><div class="dialog-head"><h2 id="invite-heading">Room invite</h2><button class="icon-button" type="button" data-close aria-label="Close room invite"><svg class="icon"><use href="#cross"/></svg></button></div><label for="invite-link">Copy this room link</label><input id="invite-link" type="url" readonly></dialog>
+  <noscript>Enable JavaScript to enter the arena.</noscript>
+</body>
+</html>

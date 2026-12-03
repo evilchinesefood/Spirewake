@@ -1,0 +1,251 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Match } from '../game/match.js';
+import { stands, pads, perchY, groundY } from '../shared/arena.js';
+
+const tick = 1 / 30;
+const stateOf = (m, id) => m.snapshot().players.find(p => p.id === id);
+
+function fullRoom() {
+  const m = new Match(42);
+  for (let i = 0; i < 8; i++) m.join('Pilot ' + i);
+  m.step(0.2);
+  return m;
+}
+
+// Position the participants for a particular play. Inputs, combat, touches and timers run normally.
+function place(m, id, x, z, y = groundY(x, z)) {
+  Object.assign(m.players[id], {x, y, z, vx: 0, vz: 0, vy: 0, grounded: Number.isFinite(groundY(x, z))});
+}
+
+function take(m, id, team) {
+  const stand = stands[team];
+  place(m, id, stand.x, stand.z);
+  m.step(tick);
+  assert.equal(m.snapshot().flags[team].carrier, id);
+}
+
+test('four per team, balanced human joins, bot takeover, full room', () => {
+  const m = new Match();
+  const first = m.join('Solo');
+  assert.equal(m.snapshot().players.filter(p => p.bot).length, 7);
+  const second = m.join('Guest');
+  assert.notEqual(stateOf(m, first).team, stateOf(m, second).team);
+  for (let i = 0; i < 6; i++) m.join('Guest ' + i);
+  assert.equal(m.join('Overflow'), null);
+  assert.equal(m.snapshot().players.filter(p => p.team === 0).length, 4);
+  m.leave(first);
+  assert.equal(stateOf(m, first).bot, true);
+  assert.equal(m.join('Again'), first);
+});
+
+test('a disconnect or an arriving human drops the flag carried by that slot', () => {
+  const m = fullRoom();
+  take(m, 0, 1);
+  place(m, 0, 2, -41);
+  m.leave(0);
+  assert.equal(m.snapshot().flags[1].state, 'dropped');
+  assert.equal(m.snapshot().flags[1].z, -41);
+  place(m, 0, 2, -41);
+  m.step(tick);
+  assert.equal(m.snapshot().flags[1].carrier, 0);
+  assert.equal(m.join('Relief'), 0);
+  assert.equal(m.snapshot().flags[1].state, 'dropped');
+  assert.ok(stateOf(m, 0).z > 30);
+});
+
+test('carrier death, teammate recovery, defender return and fifteen-second timeout', () => {
+  const m = fullRoom();
+  take(m, 0, 1);
+  place(m, 0, 2, -42);
+  place(m, 4, 2, -46);
+  m.input(4, {weapon: 1, yaw: Math.PI, fire: true});
+  m.step(1.1);
+  assert.equal(stateOf(m, 0).alive, false);
+  assert.equal(stateOf(m, 4).kills, 1);
+  assert.equal(m.snapshot().flags[1].state, 'dropped');
+  m.input(4, {});
+  place(m, 1, 2, -42); m.step(tick);
+  assert.equal(m.snapshot().flags[1].carrier, 1);
+  m.leave(1);
+  place(m, 4, 2, -42); m.step(tick);
+  assert.equal(m.snapshot().flags[1].state, 'home');
+
+  m.join('Relief');
+  take(m, 2, 1);
+  place(m, 2, 2, -29);
+  m.leave(2);
+  m.join('Replacement');
+  m.step(14.9);
+  assert.equal(m.snapshot().flags[1].state, 'dropped');
+  m.step(0.15);
+  assert.equal(m.snapshot().flags[1].state, 'home');
+  assert.equal(stateOf(m, 0).alive, true);
+});
+
+test('away home flag blocks the capture, three captures freeze scores, same players begin the next round', () => {
+  const m = fullRoom();
+  take(m, 0, 1);
+  take(m, 4, 0);
+  place(m, 4, 2, 43);
+  place(m, 0, stands[0].x, stands[0].z);
+  m.step(tick);
+  assert.deepEqual(m.snapshot().score, [0, 0]);
+  m.leave(4);
+  m.join('New blue pilot');
+  place(m, 1, 2, 43);
+  m.step(tick);
+  assert.deepEqual(m.snapshot().score, [1, 0]);
+  for (let i = 0; i < 2; i++) {
+    take(m, 0, 1);
+    place(m, 0, stands[0].x, stands[0].z);
+    m.step(tick);
+  }
+  const s = m.snapshot();
+  assert.equal(s.players[0].captures, 3);
+  assert.equal(s.phase, 'results');
+  assert.equal(s.winner, 0);
+  assert.equal(s.remaining, 10);
+  m.input(0, {forward: 1, fire: true, jump: true});
+  m.step(9.9);
+  assert.equal(m.snapshot().players[0].z, stands[0].z);
+  assert.deepEqual(m.snapshot().score, [3, 0]);
+  m.step(0.1);
+  const fresh = m.snapshot();
+  assert.equal(fresh.phase, 'playing');
+  assert.equal(fresh.round, 2);
+  assert.deepEqual(fresh.score, [0, 0]);
+  assert.ok(fresh.flags.every(f => f.state === 'home'));
+  assert.ok(fresh.players.every(p => p.alive && p.hp === 100 && !p.bot && !p.kills && !p.deaths && !p.captures));
+  assert.deepEqual(fresh.players.map(p => [p.name, p.team]), s.players.map(p => [p.name, p.team]));
+});
+
+test('the final standings survive a player leaving and another taking their slot', () => {
+  const m = fullRoom();
+  for (let capture = 0; capture < 3; capture++) {
+    take(m, 0, 1);
+    place(m, 0, stands[0].x, stands[0].z);
+    m.step(tick);
+  }
+  m.leave(0);
+  m.join('Next round pilot');
+  const results = m.snapshot();
+  assert.equal(results.players[0].name, 'Next round pilot');
+  assert.equal(results.finalStandings[0].name, 'Pilot 0');
+  assert.equal(results.finalStandings[0].captures, 3);
+  m.step(10);
+  assert.equal(m.snapshot().finalStandings, null);
+});
+
+test('grounded dodge, pulse latching, one midair jump and a solid tower wall', () => {
+  const m = fullRoom();
+  place(m, 0, 0, 31);
+  place(m, 1, 2, 31);
+  m.input(0, {forward: 1, dodge: 'forward'});
+  m.input(0, {forward: 1});
+  m.input(1, {forward: 1});
+  m.step(0.2);
+  assert.ok(stateOf(m, 0).z + 2 < stateOf(m, 1).z);
+  place(m, 0, 1, 30);
+  m.input(0, {jump: true}); m.input(0, {});
+  m.step(0.3);
+  const firstHeight = stateOf(m, 0).y;
+  assert.ok(firstHeight > 1);
+  m.input(0, {jump: true}); m.step(0.3);
+  assert.ok(stateOf(m, 0).y > firstHeight + 1);
+  const doubleHeight = stateOf(m, 0).y;
+  m.input(0, {jump: true}); m.step(0.4);
+  assert.ok(stateOf(m, 0).y < doubleHeight);
+  m.step(1);
+  place(m, 0, 6, 36);
+  m.input(0, {forward: -1, yaw: 0}); m.step(1);
+  assert.ok(stateOf(m, 0).z < 38);
+  place(m, 0, 0, 36); m.step(0.6);
+  assert.ok(stateOf(m, 0).z > 40);
+});
+
+test('the teleporter reaches a walkable perch and a lethal fall returns a carried flag', () => {
+  const m = fullRoom();
+  place(m, 0, pads[0].x, pads[0].z);
+  m.step(tick);
+  assert.equal(stateOf(m, 0).y, perchY);
+  m.step(0.5);
+  assert.equal(stateOf(m, 0).y, perchY);
+  m.input(0, {forward: 1}); m.step(2);
+  const down = stateOf(m, 0);
+  assert.ok(down.z < 37.7 && down.y < perchY && down.alive);
+  m.input(0, {});
+  take(m, 0, 1);
+  place(m, 0, 17, -34);
+  m.input(0, {strafe: 1, yaw: 0});
+  m.step(2);
+  const dead = stateOf(m, 0);
+  assert.equal(dead.alive, false);
+  assert.equal(dead.deaths, 1);
+  assert.equal(m.snapshot().flags[1].state, 'home');
+  m.step(dead.respawn - 0.1);
+  assert.equal(stateOf(m, 0).alive, false);
+  m.step(0.11);
+  assert.ok(stateOf(m, 0).alive && stateOf(m, 0).z > 30);
+});
+
+test('sniper shots hit instantly, zoom alone conserves the shot, and walls stop beams', () => {
+  const m = fullRoom();
+  place(m, 0, 3, 33); place(m, 4, 3, 26);
+  m.input(0, {weapon: 1, alt: true, yaw: 0}); m.step(0.2);
+  assert.equal(stateOf(m, 4).hp, 100);
+  assert.equal(m.snapshot().effects.length, 0);
+  m.input(0, {weapon: 1, fire: true, alt: true, yaw: 0}); m.step(tick);
+  assert.equal(stateOf(m, 4).hp, 28);
+  assert.equal(m.snapshot().effects[0].kind, 'sniper');
+  m.input(0, {}); m.step(1);
+  place(m, 0, 6, 36); place(m, 4, 6, 42);
+  m.input(0, {weapon: 2, fire: true, yaw: Math.PI}); m.step(tick);
+  assert.equal(stateOf(m, 4).hp, 28);
+  assert.ok(m.snapshot().effects[0].ez < 39);
+});
+
+test('a slow shock orb detonates when shot and its combo damages nearby opponents', () => {
+  const m = fullRoom();
+  place(m, 0, 0, 35); place(m, 4, 3.5, 26);
+  m.input(0, {weapon: 2, alt: true, yaw: 0}); m.step(tick);
+  assert.equal(m.snapshot().projectiles[0].kind, 'orb');
+  m.input(0, {}); m.step(0.59);
+  assert.equal(stateOf(m, 4).hp, 100);
+  m.input(0, {weapon: 2, fire: true, yaw: 0}); m.step(tick);
+  assert.equal(m.snapshot().projectiles.length, 0);
+  assert.ok(m.snapshot().effects.some(e => e.kind === 'combo' && e.owner === 0));
+  assert.ok(stateOf(m, 4).hp < 100);
+});
+
+test('rocket travels before impact and damages a second opponent with splash', () => {
+  const m = fullRoom();
+  place(m, 0, 0, 35); place(m, 4, 0, 28); place(m, 5, 2.7, 28);
+  m.input(0, {weapon: 3, fire: true, yaw: 0}); m.step(tick);
+  assert.equal(m.snapshot().projectiles[0].kind, 'rocket');
+  assert.equal(stateOf(m, 4).hp, 100);
+  m.input(0, {}); m.step(0.3);
+  assert.equal(stateOf(m, 4).alive, false);
+  assert.ok(stateOf(m, 5).hp < 100 && stateOf(m, 5).alive);
+  assert.ok(m.snapshot().effects.some(e => e.kind === 'blast'));
+});
+
+test('unassisted bots cross both bridges, fight, escort, retrieve and finish a round', () => {
+  const m = new Match(42);
+  const roles = new Set(), crossings = new Set(), flagTeams = new Set();
+  for (let second = 0; second < 360 && m.phase === 'playing'; second++) {
+    m.step(1);
+    const s = m.snapshot();
+    for (const p of s.players) {
+      roles.add(p.role);
+      if (Math.abs(p.z) < 6 && p.alive && p.y > 2) crossings.add(Math.sign(p.x));
+    }
+    for (const f of s.flags) if (f.state === 'carried') flagTeams.add(f.team);
+  }
+  assert.equal(m.snapshot().phase, 'results');
+  assert.equal(Math.max(...m.score), 3);
+  assert.ok(m.snapshot().players.some(p => p.kills));
+  assert.deepEqual(crossings, new Set([-1, 1]));
+  assert.deepEqual(flagTeams, new Set([0, 1]));
+  for (const role of ['attack', 'retrieve', 'escort', 'return', 'defend']) assert.ok(roles.has(role), role);
+});
