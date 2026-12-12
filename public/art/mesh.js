@@ -7,14 +7,14 @@ export function finish(color, bright = false) {
   if (!materials.has(key)) {
     materials.set(key, bright
       ? new T.MeshBasicMaterial({ color })
-      : new T.MeshStandardMaterial({ color, roughness: 0.83, metalness: 0.14, flatShading: true }));
+      : new T.MeshStandardMaterial({ color, roughness: 0.83, metalness: 0.24 }));
   }
   return materials.get(key);
 }
 
 export const teamColors = [
-  { armor: 0xf32922, signal: 0xff533c, light: 0xffc397, dark: 0x832229, cloth: '#c63c35' },
-  { armor: 0x1086ff, signal: 0x42e1ff, light: 0xc0fbff, dark: 0x113e94, cloth: '#197f9d' }
+  { armor: 0xf32922, signal: 0xff533c, light: 0xffc397, dark: 0x832229 },
+  { armor: 0x1086ff, signal: 0x42e1ff, light: 0xc0fbff, dark: 0x113e94 }
 ];
 
 export function mesh(parent, geometry, material, x = 0, y = 0, z = 0) {
@@ -86,9 +86,9 @@ export function wear() {
 }
 
 // Fold fixed parts into two draw calls, retaining per-face colors and lit/emitting surfaces.
-const batchLit = new T.MeshStandardMaterial({map:wear(), vertexColors: true, roughness: 0.52, metalness: 0.24, flatShading: true});
+const batchLit = new T.MeshStandardMaterial({map:wear(), vertexColors: true, roughness: 0.52, metalness: 0.24});
 const batchGlow = new T.MeshBasicMaterial({vertexColors: true});
-export function batch(group) {
+export function batch(group, material=batchLit, texels=1) {
   group.updateWorldMatrix(true, true);
   const inverse = group.matrixWorld.clone().invert();
   const bins = [{p:[], n:[], c:[], uv:[]}, {p:[], n:[], c:[]}];
@@ -101,6 +101,7 @@ export function batch(group) {
     const p = geom.attributes.position, n = geom.attributes.normal, c = geom.attributes.color;
     const matrix = new T.Matrix4().multiplyMatrices(inverse, obj.matrixWorld);
     const norm = new T.Matrix3().getNormalMatrix(matrix);
+    let faceAxis=0;
     const indexCount = geom.index ? geom.index.count : p.count;
     for (let i = 0; i < indexCount; i++) {
       const j = geom.index ? geom.index.getX(i) : i;
@@ -109,9 +110,13 @@ export function batch(group) {
       tint.copy(obj.material.color);
       if (c) tint.multiply(new T.Color(c.getX(j), c.getY(j), c.getZ(j)));
       if(buffer.uv) {
-        const nx=Math.abs(normal.x), ny=Math.abs(normal.y), nz=Math.abs(normal.z);
-        const u=nx>nz && nx>ny ? point.z : point.x;
-        buffer.uv.push(u, ny>nx && ny>nz ? point.z : point.y);
+        // Keep every triangle on one chart, even around rounded seams.
+        if(i%3===0) {
+          const nx=Math.abs(normal.x), ny=Math.abs(normal.y), nz=Math.abs(normal.z);
+          faceAxis=nx>nz && nx>ny ? 0 : ny>nz ? 1 : 2;
+        }
+        buffer.uv.push((faceAxis===0?point.z:point.x)*texels+.345,
+          (faceAxis===1?point.z:point.y)*texels+.623);
       }
       buffer.p.push(point.x, point.y, point.z);
       buffer.n.push(normal.x, normal.y, normal.z);
@@ -127,7 +132,7 @@ export function batch(group) {
     geom.setAttribute('normal', new T.Float32BufferAttribute(b.n, 3));
     geom.setAttribute('color', new T.Float32BufferAttribute(b.c, 3));
     if(b.uv)geom.setAttribute('uv', new T.Float32BufferAttribute(b.uv,2));
-    mesh(group, geom, i ? batchGlow : batchLit);
+    mesh(group, geom, i ? batchGlow : material);
   });
   return group;
 }

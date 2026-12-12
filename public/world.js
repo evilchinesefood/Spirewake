@@ -1,3 +1,4 @@
+import {loads} from './art/foundry.js';
 import {skyrail} from './art/skyrail.js';
 import {postProcess} from './art/post.js';
 import * as T from 'three';
@@ -19,19 +20,22 @@ const isShot=e=>!['pickup','impact','combo','blast'].includes(e.kind);
 const damp = (rate, dt) => 1-Math.exp(-rate*dt);
 
 export function lights(scene, hands=false) {
-  scene.add(new T.HemisphereLight(0xb2ccff,0x625486,hands ? 1.65 : 1.12));
-  const sun=new T.DirectionalLight(0xffcca1,hands ? 3.3 : 3.9);
+  scene.add(new T.HemisphereLight(0xb2ccff,0x625486,hands ? 1.04 : .76));
+  const sun=new T.DirectionalLight(0xffbc80,hands ? 3.6 : 4.35);
   sun.position.set(-69,46,-50);
   scene.add(sun);
-  const fill=new T.DirectionalLight(0x729dff,hands ? 2.4 : 1.65);
+  const fill=new T.DirectionalLight(0x96c9ff,hands ? 1.95 : 1.43);
   fill.position.set(23,12,36);
   scene.add(fill);
+  const rim=new T.DirectionalLight(0xb5e9ff,hands?3.36:1.1);
+  rim.position.set(-2,1.3,-.47);
+  scene.add(rim);
   if(hands) return;
   sun.castShadow=true;
   Object.assign(sun.shadow.camera,{left:-64,right:64,bottom:-54,top:54,near:2,far:190});
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.mapSize.set(2048,2048);
-  sun.shadow.normalBias=.048;
+  sun.shadow.normalBias=.032;
   sun.shadow.bias=-.00019;
   sun.shadow.autoUpdate=false;
   sun.shadow.needsUpdate=true;
@@ -39,6 +43,9 @@ export function lights(scene, hands=false) {
     const light=new T.PointLight(teamColors[i].signal,170,18);
     light.position.set(0,4,stand.z*.92);
     scene.add(light);
+    const gate=new T.PointLight(0xff9d53,87,13,2);
+    gate.position.set(i?5:-5,4.85,stand.z*.79);
+    scene.add(gate);
   }
 }
 
@@ -127,7 +134,7 @@ function projectile(q) {
   return {group:root,body,ring,halo,trail,orb};
 }
 
-export function createWorld(canvas) {
+export async function createWorld(canvas) {
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
   renderer.outputColorSpace=T.SRGBColorSpace;
   // Bound fill cost on high-DPI screens. Scale only the 3D buffer so the HUD
@@ -137,7 +144,7 @@ export function createWorld(canvas) {
   renderer.autoClear=false;
   renderer.setClearColor(0x0b1422);
   const scene=new T.Scene();
-  scene.fog=new T.FogExp2(0x494273,.0057);
+  scene.fog=new T.FogExp2(0x5d6374,.0117);
   renderer.shadowMap.enabled=true;
   renderer.shadowMap.type=T.PCFSoftShadowMap;
   lights(scene);
@@ -150,18 +157,20 @@ export function createWorld(canvas) {
   });
   scene.add(arena);
   const sky=buildSpace(scene);
+  await Promise.all(loads);
   // The same equirectangular nebula provides roughness-filtered image-based lighting.
   const environment=sky.children[0].material.map.clone();
   environment.mapping=T.EquirectangularReflectionMapping;
   environment.needsUpdate=true;
   scene.environment=environment;
-  scene.environmentIntensity=.68;
+  scene.environmentIntensity=1.03;
 
   const camera=new T.PerspectiveCamera(75,1,.08,950);
   camera.rotation.order='YXZ';
   const handScene=new T.Scene(), handCam=new T.PerspectiveCamera(57,1,.02,3);
   lights(handScene,true);
   handScene.environment=environment;
+  handScene.environmentIntensity=1.31;
   const held=new T.Group();
   handScene.add(held);
   held.scale.setScalar(.55);
@@ -248,12 +257,12 @@ export function createWorld(canvas) {
       group.rotation.y=p.yaw;
       for(let i=0;i<2;i++){
         const swing=i===0 ? stride : -stride;
-        model.legs[i].rotation.x=p.grounded?.25+swing*.61:i===0?.88:.1;
-        model.knees[i].rotation.x=p.grounded?-.27-Math.max(0,-swing)*.68:-.92;
+        model.legs[i].rotation.x=p.grounded?.235+(i?-.2:.2)*(1-moving)+swing*.61:i===0?.88:.1;
+        model.knees[i].rotation.x=p.grounded?-.37-Math.max(0,-swing)*.68:-.92;
       }
       model.flinch*=Math.exp(-dt*13);
-      model.torso.position.y=.85+Math.abs(stride)*.048;
-      model.torso.rotation.x=T.MathUtils.clamp(p.pitch,-.76,.76)*.6-.12*moving+model.flinch*.29;
+      model.torso.position.y=.825+Math.abs(stride)*.048;
+      model.torso.rotation.x=T.MathUtils.clamp(p.pitch,-.76,.76)*.6-.095-.07*moving+model.flinch*.29;
       model.torso.rotation.z=model.flinch*.17;
       model.flash.visible=state.effects.some(e=>e.owner===p.id&&isShot(e));
       model.flash.position.set(.097,.41,-.35+muzzleZ[p.weapon]*.74);
@@ -414,8 +423,8 @@ export function createWorld(canvas) {
         -motion*bank*(.025+rush*.038),'YXZ');
       camera.fov=view.zoom?27:78+motion*(walking*2+rush*9);
       lastRound=state.round;
-      held.position.set(.256+sway*.009-motion*bank*.023,-.244-switchOffset+Math.abs(sway)*.008
-        -motion*(rush*.04+body.vy*.0016),-.465+kick*.067);
+      held.position.set(.234+sway*.009-motion*bank*.023,-.224-switchOffset+Math.abs(sway)*.008
+        -motion*(rush*.04+body.vy*.0016),-.447+kick*.067);
       held.rotation.set(.056+kick*.131,.157,-.052+sway*.016-motion*bank*.099-kick*.071);
       for(let i=1;i<=3;i++)firstWeapons[i].visible=i===active;
       muzzle.visible=fired;

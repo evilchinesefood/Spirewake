@@ -1,4 +1,6 @@
 import {plating} from './plating.js';
+import {structure} from './foundry.js';
+import {refinery} from './refinery.js';
 import * as T from 'three';
 import { stands, pads, baseWalls, terrainStrips, groundY, laneX, perchY } from '../../shared/arena.js';
 import { box, shell, cyl, mesh, strut, teamColors, seeded, batch, glow, finish } from './mesh.js';
@@ -134,7 +136,7 @@ export function route(parent) {
       }
     }
   }
-  batch(path);
+  batch(path,structure,.24);
 }
 
 // Open outriggers sit beyond the collision boundary. Their ribs break up the
@@ -194,7 +196,7 @@ function gantries(parent) {
     box(frame,side*20,10,sign*33,.18,4,.18,copper);
     glow(parent,tc.signal,3,.95).position.set(side*20,12,sign*33);
   }
-  batch(frame);
+  batch(frame,structure,.24);
 }
 
 function emblem(parent, x, y, z, size, team, color) {
@@ -353,7 +355,7 @@ export function tower(parent, team) {
       strut(grp,[px+d*.5,y+.31,pz-.22],[px,y+.31,pz+.29],.10,.1,0xbcfff1,true);
     }
   }
-  batch(grp);
+  batch(grp,structure,.24);
   const beacon = glow(parent,tc.signal,7,.92);
   beacon.position.set(0,36.4,sign*54.05);
 }
@@ -362,6 +364,7 @@ export function buildArena(scene) {
   asteroid(scene);
   route(scene);
   gantries(scene);
+  refinery(scene);
   tower(scene,0);
   tower(scene,1);
 }

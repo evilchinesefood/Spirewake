@@ -703,11 +703,15 @@ function draw(now) {
   }
   if (state && world) {
     world.draw(state,id,view,dt);
-    if (world.overBudget && automatic) setRenderer('fast');
+    if (world.overBudget && automatic) {
+      $('saved').textContent='Frame rate low · Using Fast';
+      setRenderer('fast');
+    }
   }
   requestAnimationFrame(draw);
 }
 
+let software;
 let automatic=false, renderer='', layer, generation=0;
 function softwareOnly() {
   const probe=document.createElement('canvas').getContext('webgl2');
@@ -723,10 +727,11 @@ function softwareOnly() {
 async function setRenderer(requested) {
   const token=++generation;
   automatic=false;
-  const fast=requested==='fast'||(requested==='auto'&&softwareOnly());
+  const fast=requested==='fast'||(requested!=='native'&&(software??=softwareOnly()));
+  if (fast && requested==='high') $('saved').textContent='Hardware WebGL unavailable · Using Fast';
   const next=fast?'fast':'high';
   if(next===renderer) {
-    automatic=requested==='auto'&&!fast;
+    automatic=requested!=='native'&&!fast;
     return;
   }
   const replacement=document.createElement('canvas');
@@ -744,7 +749,7 @@ async function setRenderer(requested) {
     layer=replacement;
     world=fresh;
     renderer=next;
-    automatic=requested==='auto'&&!fast;
+    automatic=requested!=='native'&&!fast;
     displayFailed=false;
     if (!socket) ready(true,readyLabel);
     if (!self && !document.body.dataset.page && !document.activeElement.matches('input')) menus.show();

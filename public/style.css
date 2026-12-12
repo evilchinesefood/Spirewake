@@ -360,3 +360,7 @@ h1 i{margin-left:.17em}
   .teams{grid-template-columns:1fr 1fr}
   .board{font-size:.8em}
 }
+/* Fast mode renders the foreground independently of the dynamic world resolution. */
+.view-model{position:fixed;left:calc(50% - 5vh);top:43vh;width:95vh;height:57vh;contain:strict;pointer-events:none;will-change:transform;transform-origin:51vh 55vh}
+.view-model img{position:absolute;left:5vh;top:-43vh;transform:translateX(-50%);height:100vh;width:auto;max-width:none}
+.view-model div{position:absolute;left:20.5vh;top:20.5vh;width:39vh;height:39vh;transform:translate(-50%,-50%);background:radial-gradient(ellipse,white 0%,currentColor 6%,transparent 62%);opacity:0}

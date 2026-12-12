@@ -2,7 +2,7 @@ import * as T from 'three';
 
 // A single full-screen pass for the glow of emissive edges and warm highlights.
 export function postProcess(renderer) {
-  const buffer=new T.WebGLRenderTarget(1,1);
+  const buffer=new T.WebGLRenderTarget(1,1,{type:renderer.extensions.has("EXT_color_buffer_float")?T.HalfFloatType:T.UnsignedByteType});
   const scene=new T.Scene(), camera=new T.OrthographicCamera(-1,1,1,-1,0,1);
   const size=new T.Vector2();
   const material=new T.ShaderMaterial({
@@ -14,7 +14,7 @@ export function postProcess(renderer) {
       varying vec2 v;
       vec3 hot(vec2 p) {
         vec3 x=texture2D(frame,p).rgb;
-        return x*smoothstep(.63,1.2,max(max(x.r,x.g),x.b));
+        return min(x,vec3(2.))*smoothstep(.66,1.26,max(max(x.r,x.g),x.b));
       }
       void main(){
         vec3 color=texture2D(frame,v).rgb;
@@ -23,9 +23,15 @@ export function postProcess(renderer) {
           vec2 d=pixel*float(n*n);
           halo+=hot(v+d)+hot(v-d)+hot(v+vec2(d.x,-d.y))+hot(v+vec2(-d.x,d.y));
         }
-        color+=.046*halo;
+        // Resolve dark metal and roll off hot emissives before the output transfer.
+        color+=.034*halo;
+        float lum=dot(color,vec3(.2126,.7152,.0722));
+        color=mix(vec3(lum),color,1.06);
+        color*=mix(vec3(.89,.965,1.075),vec3(1.07,1.025,.945),smoothstep(.025,.4,lum));
+        color=max(color-.0025,0.);
+        color=color*(1.3*color+.17)/(color*(1.14*color+.45)+.137);
         color*=1.11-.55*dot(v-.5,v-.5);
-        color=color*(1.+.15*color)/(1.+.26*color);
+
         gl_FragColor=vec4(color,1.);
         #include <colorspace_fragment>
       }`

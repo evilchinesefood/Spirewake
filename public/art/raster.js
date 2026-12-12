@@ -1,10 +1,26 @@
 // Compact depth-buffered path for browsers without hardware WebGL.
 // The camera uses +Z forward internally, and reciprocal depth for interpolation.
-export function texture(image) {
+export function texture(image, mipmaps=false) {
   const {width,height}=image;
   const context=new OffscreenCanvas(width,height).getContext('2d');
   context.drawImage(image,0,0);
-  return {width,height,rgba:new Uint32Array(context.getImageData(0,0,width,height).data.buffer)};
+  const base={width,height,rgba:new Uint32Array(context.getImageData(0,0,width,height).data.buffer)};
+  if(mipmaps) {
+    base.levels=[base];
+    // Low-pass the distant grilles and pre-integrate cool atmospheric scatter.
+    let source=context.canvas;
+    for(let lod=1;lod<=5;lod++){
+      const w=width>>lod,h=height>>lod;
+      const target=new OffscreenCanvas(w,h),g=target.getContext('2d');
+      g.drawImage(source,0,0,w,h);
+      g.globalCompositeOperation='source-atop';
+      g.fillStyle='rgba(64,79,102,'+Math.max(0,lod-2)*.056+')';
+      g.fillRect(0,0,w,h);
+      base.levels.push({width:w,height:h,rgba:new Uint32Array(g.getImageData(0,0,w,h).data.buffer)});
+      source=target;
+    }
+  }
+  return base;
 }
 
 export function raster(ctx,sky) {
@@ -23,15 +39,19 @@ export function raster(ctx,sky) {
     depth.fill(0);
   }
 
-  function transform(x,y,z,u=0,v=0) {
+  function transform(x,y,z,u=0,v=0,out={}) {
     x-=eye.x; y-=eye.y; z-=eye.z;
     const d=-x*s-z*c;
-    return {x:x*c-z*s,y:d*sp-y*cp,z:d*cp+y*sp,u,v};
+    out.x=x*c-z*s;out.y=d*sp-y*cp;out.z=d*cp+y*sp;
+    out.u=u;out.v=v;
+    return out;
   }
 
-  function project(p){
+  function project(p,out={}){
     const k=f/p.z;
-    return {x:cx+p.x*k,y:cy+p.y*k,z:p.z,k,u:p.u*k,v:p.v*k};
+    out.x=cx+p.x*k;out.y=cy+p.y*k;out.z=p.z;
+    out.k=k;out.u=p.u*k;out.v=p.v*k;
+    return out;
   }
 
   function screen(x,y,z){
@@ -43,8 +63,20 @@ export function raster(ctx,sky) {
   }
 
   // Clip intersecting faces before the perspective divide, including their UVs.
+  // A convex quad clipped to the near plane needs at most five vertices.
+  const projected=Array.from({length:5},()=>({x:0,y:0,z:0,k:0,u:0,v:0}));
+  const clipped=[];
   function face(points,material){
-    const clipped=[];
+    // Trivially reject an entire offscreen quad before clipping.
+    let outside=31;
+    for(const p of points) {
+      const px=p.x*f,py=p.y*f;
+      outside&=(p.z<near?1:0)|(px< -cx*p.z?2:0)|(px>cx*p.z?4:0)|
+        (py< -cy*p.z?8:0)|(py>cy*p.z?16:0);
+      if(!outside)break;
+    }
+    if(outside)return;
+    clipped.length=0;
     let a=points.at(-1);
     for(const b of points){
       if((a.z>=near)!==(b.z>=near)){
@@ -52,8 +84,24 @@ export function raster(ctx,sky) {
         clipped.push(project({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:near,
           u:a.u+(b.u-a.u)*t,v:a.v+(b.v-a.v)*t}));
       }
-      if(b.z>=near)clipped.push(project(b));
+      if(b.z>=near)clipped.push(project(b,projected[clipped.length]));
       a=b;
+    }
+    if(clipped.length<3)return;
+    if(material.levels) {
+      let screenArea=0,texelArea=0;
+      for(let j=0;j<clipped.length;j++) {
+        const a=clipped[j],b=clipped[(j+1)%clipped.length];
+        screenArea+=a.x*b.y-a.y*b.x;
+        texelArea+=(a.u*b.v-a.v*b.u)/(a.k*b.k);
+      }
+      const ratio=Math.abs(texelArea)/(Math.abs(screenArea)+.001);
+      const lod=ratio<3?0:ratio<12?1:ratio<48?2:ratio<192?3:ratio<768?4:5;
+      if(lod){
+        material=material.levels[lod];
+        const factor=1/(1<<lod);
+        for(const p of clipped){p.u*=factor;p.v*=factor;}
+      }
     }
     for(let j=2;j<clipped.length;j++)triangle(clipped[0],clipped[j-1],clipped[j],material);
   }

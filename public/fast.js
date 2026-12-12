@@ -1,3 +1,4 @@
+import {banner} from './art/banner.js';
 import {anchors,floorY} from '../shared/arena.js';
 import {raster,texture} from './art/raster.js';
 import {course} from './art/course.js';
@@ -21,20 +22,28 @@ function halo(ctx,x,y,r,color,opacity=1,stretch=1){
 }
 
 export async function createWorld(canvas){
+  const banners=[banner(0),banner(1)];
   const images={};
   const names=['sky0','sky1','sky2','sky3','sky4','sky5','deck','suits','gun1','gun2',
-    'gun3','drop1','drop3','spire0','spire1'];
+    'gun3','drop1','drop3','supply','rail','lift','cinder','cobalt','turbine','hatch','dais','spire0','spire1'];
   await Promise.all(names.map(async name=>{
     const image=new Image();
     image.src='/art/baked/'+name+'.webp';
     await image.decode();
     images[name]=image;
   }));
+  // Keep the silhouette and markings sharp even if the world buffer scales down.
+  const kit=document.createElement('div');
+  kit.className='view-model';
+  const flash=document.createElement('div');
+  kit.append(images.gun1,images.gun2,images.gun3,flash);
+  kit.setAttribute('aria-hidden','true');
+  let equipped=0;
   const sky=names.slice(0,6).map(n=>texture(images[n]).rgba);
   const terrain=course(images),suits=texture(images.suits);
   const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
   let r,w,h,elapsed=0,kick=0,firing=false,lastRatio=0;
-  let sampleTime=0, frames=0, scale=1, vignette;
+  let sampleTime=0, frames=0, renderMs=0, scale=.76, vignette;
   const bloom=new OffscreenCanvas(1,1);
   const blur=bloom.getContext('2d');
   const born=new Map(),sparks=[];
@@ -49,13 +58,18 @@ export async function createWorld(canvas){
   }
 
   function draw(state,id,view,dt){
-    if(!document.hidden && dt>0){
+    const start=performance.now();
+    if(!document.hidden && dt>0 && dt<.25){
       sampleTime+=dt;frames++;
-      if(sampleTime>=1.5){
-        const fps=frames/sampleTime;
-        const next=fps<59.5?Math.max(.6,scale-.1):fps>78?Math.min(1,scale+.05):scale;
+      if(sampleTime>=.48){
+        // A display capped at 60 Hz can still have headroom. Measure time
+        // spent drawing independently from the interval between callbacks.
+        const fps=frames/sampleTime, cost=renderMs/frames;
+        const down=fps<58.8||cost>9.6||fps>62&&fps<73;
+        const up=cost<6.5&&(fps>116||fps>=59.8&&fps<=61);
+        const next=down?Math.max(.52,scale-(fps<54?.14:.065)):up?Math.min(1,scale+.025):scale;
         if(scale!==next)lastRatio=0;
-        scale=next;sampleTime=frames=0;
+        scale=next;sampleTime=frames=renderMs=0;
       }
     }
     dt=Math.min(.08,dt);
@@ -63,13 +77,13 @@ export async function createWorld(canvas){
     const ratio=Math.max(.25,canvas.clientWidth/Math.max(1,canvas.clientHeight));
     if(!r||ratio!==lastRatio){
       lastRatio=ratio;
-      h=canvas.height=Math.round(scale*Math.min(400,Math.sqrt(207360/ratio)));
+      h=canvas.height=Math.round(scale*Math.min(510,Math.sqrt(358400/ratio)));
       w=canvas.width=Math.round(h*ratio);
       r=raster(ctx,sky);
       bloom.width=Math.ceil(w/8);
       bloom.height=Math.ceil(h/8);
       vignette=ctx.createRadialGradient(w/2,h/2,h*.34,w/2,h/2,w*.62);
-      vignette.addColorStop(0,'#00000800');vignette.addColorStop(1,'#07002055');
+      vignette.addColorStop(0,'#00000800');vignette.addColorStop(1,'#03061281');
     }
     const me=state?.players[id],body=view.body||me;
     const eye=me?{x:body.x,y:body.y+(me.alive?1.55:.6),z:body.z}:{x:-31,y:18,z:47};
@@ -88,13 +102,15 @@ export async function createWorld(canvas){
       if(player.id===id||!player.alive)continue;
       const p=r.transform(player.x,player.y+1,player.z);
       if(p.z<=.1)continue;
-      const u=(Math.round((player.yaw-yaw-Math.PI)*4/Math.PI)&7)*128;
+      const u=(Math.round((player.yaw-yaw-Math.PI)*4/Math.PI)&7)*256;
       const walking=Math.hypot(player.vx,player.vz)>1;
-      const v=(player.team*3+1+(walking?Math.round(Math.sin(elapsed*14)):0))*128;
-      function vertex(x,y){return {x:p.x+x,y:p.y+y,z:p.z,u:u+(x>0?128:0),v:v+(y>0?128:0)};}
+      const v=(player.team*3+1+(walking?Math.round(Math.sin(elapsed*14)):0))*256;
+      function vertex(x,y){return {x:p.x+x,y:p.y+y,z:p.z,u:u+(x>0?256:0),v:v+(y>0?256:0)};}
       r.face([vertex(-1.2,-1.2),vertex(1.2,-1.2),vertex(1.2,1.2),vertex(-1.2,1.2)],suits);
     }
     r.finish();
+    if(!kit.isConnected)canvas.after(kit);
+    kit.hidden=!me?.alive||view.zoom||state?.phase!=='playing';
     if(!me)return;
 
     const screen=r.screen;
@@ -103,34 +119,51 @@ export async function createWorld(canvas){
       ctx.strokeStyle=color;ctx.lineWidth=Math.max(1,rad*.12);ctx.stroke();
     };
     ctx.globalCompositeOperation='lighter';
+    if(Math.abs(eye.z)>22){
+      for(const x of [-5.86,5.86])for(const z of [40,44.5,49]){
+        const p=screen(x,7.03,z*Math.sign(eye.z));
+        if(p)halo(ctx,p.x,p.y,p.k*2.8,'#ffb459',.63,.68);
+      }
+    }
     for(const a of anchors){
       const p=screen(a.x,a.y,a.z);
       if(!p)continue;
+      if(p.k<5){
+        halo(ctx,p.x,p.y,p.k*1.1,gold,.9);
+        continue;
+      }
       halo(ctx,p.x,p.y,p.k*1.25,gold,.52);
-      coin(p,gold,p.k*.63,1);
+      coin(p,'#080d16',p.k*.68,1);
+      coin(p,gold,p.k*.62,1);
+      for(let i=0;i<4;i++){
+        const a=elapsed*.73+i*Math.PI/2;
+        ctx.beginPath();ctx.arc(p.x,p.y,p.k*.76,a,a+.71);
+        ctx.strokeStyle='#ffeda6';ctx.lineWidth=Math.max(1,p.k*.035);ctx.stroke();
+      }
     }
     for(const item of state.pickups){
       const {x,y,z,kind}=item;
       const pad=screen(x,y+.11,z);
       const color=colors[kind];
-      if(pad)coin(pad,item.available?color:'#33405e',pad.k,Math.min(.96,.12+Math.abs(eye.y-y)/pad.z));
+      if(pad&&pad.k>5)coin(pad,item.available?color:'#33405e',pad.k,Math.min(.96,.12+Math.abs(eye.y-y)/pad.z));
       if(!item.available)continue;
       const p=screen(x,y+1.16+Math.sin(elapsed*3+item.id)*.1,z);
       if(!p)continue;
       const k=p.k;
+      if(k<5){
+        halo(ctx,p.x,p.y,k*1.4,color,.88,1.2);
+        continue;
+      }
       halo(ctx,p.x,p.y,k*1.2,color,.43,1.85);
       halo(ctx,p.x,p.y-.15*k,k*.46,color,.29,4.3);
       if(pad)halo(ctx,pad.x,pad.y,pad.k*1.3,color,.41,.25);
-      if(kind==='health'){
-        ctx.fillStyle=color;
-        ctx.fillRect(p.x-k*.48,p.y-k*.15,.96*k,.3*k);
-        ctx.fillRect(p.x-k*.15,p.y-k*.48,.3*k,.96*k);
-      }else{
-        ctx.globalCompositeOperation='source-over';
-        const span=k*(.75+.41*Math.abs(Math.sin(elapsed*2)));
-        ctx.drawImage(images[kind==='rocket'?'drop3':'drop1'],p.x-span,p.y-.58*k,span*2,1.16*k);
-        ctx.globalCompositeOperation='lighter';
-      }
+      ctx.globalCompositeOperation='source-over';
+      const span=k*(1.11+.056*Math.cos(elapsed*2));
+      ctx.save();
+      ctx.translate(p.x,p.y);ctx.rotate(.045*Math.sin(elapsed*1.5));
+      ctx.drawImage(images[kind==='rocket'?'drop3':kind==='health'?'supply':'drop1'],-span,-span*.5,span*2,span);
+      ctx.restore();
+      ctx.globalCompositeOperation='lighter';
       for(let j=0;j<5;j++){
         ctx.fillStyle=color;
         ctx.fillRect(p.x+k*.7*Math.cos(j*17+elapsed),p.y+k*(.93-(j*.4+elapsed*1.7)%2),1,1);
@@ -164,19 +197,28 @@ export async function createWorld(canvas){
       const carried=flag.state==='carried';
       if(carried&&flag.carrier===id)continue;
       const pos=carried?state.players[flag.carrier]:flag;
-      const p=screen(pos.x,pos.y+(carried?2.45:2),pos.z);
+      const y=pos.y+(carried?.66:flag.state==='home'?.55:.04);
+      const size=carried?.72:1;
+      const p=screen(pos.x,y+size*3,pos.z);
       if(!p)continue;
-      const k=p.k*(carried?.62:1),color=team[flag.team];
-      line(p,{x:p.x,y:p.y+k*2},'#d1dbe9',Math.max(1,.062*k));
-      ctx.fillStyle=color;ctx.fillRect(p.x,p.y,k*1.3,k*.86);
-      halo(ctx,p.x+k*.65,p.y+.4*k,k*2,color,.47);
+      const k=p.k*size,color=team[flag.team];
+      const base=screen(pos.x,y,pos.z);
+      halo(ctx,p.x+k*.65,p.y+.4*k,k*2.3,color,.67);
+      if(base)halo(ctx,base.x,base.y,k*1.93,color,.8,.32);
+      ctx.globalCompositeOperation='source-over';
+      const foot=base||{x:p.x,y:p.y+k*3};
+      line(p,foot,'#2d313b',Math.max(2,.103*k));
+      line(p,foot,'#ffe1a6',Math.max(1,.041*k));
+      ctx.drawImage(banners[flag.team],p.x,p.y,k*(1.4+.064*Math.sin(elapsed*3)),k*.92);
+      ctx.globalCompositeOperation='lighter';
+      halo(ctx,p.x,p.y,.36*k,color);
     }
     for(const q of state.projectiles){
       const p=screen(q.x,q.y,q.z),color=q.kind==='orb'?blue:'#ff7721';
       if(p&&p.z>1)halo(ctx,p.x,p.y,Math.max(3,p.k*1.25),color);
       if(Math.random()<dt*35)scatter(q,color,4,3);
     }
-    const muzzle={x:w*.5+h*.166,y:h*.69};
+    const muzzle={x:w*.5+h*.155,y:h*.635};
     for(const e of state.effects){
       const ray=e.kind==='beam'||e.kind==='sniper';
       const color=e.kind==='beam'?blue:e.kind==='combo'?'#b873ff':colors[e.item]||gold;
@@ -198,6 +240,8 @@ export async function createWorld(canvas){
       }
     }
     for(const [key,t] of born)if(elapsed-t>1)born.delete(key);
+    const limit=scale<.7?72:180;
+    if(sparks.length>limit)sparks.splice(0,sparks.length-limit);
     for(let i=sparks.length-1;i>=0;i--){
       const q=sparks[i];
       q.x+=q.vx*dt;q.y+=q.vy*dt;q.z+=q.vz*dt;q.vy-=dt*14;
@@ -209,23 +253,27 @@ export async function createWorld(canvas){
     ctx.globalCompositeOperation='source-over';
     if(me.alive&&!view.zoom&&state.phase==='playing'){
       const sway=motion&&body.grounded&&view.moving?Math.sin(elapsed*12)*h*.012:0;
-      const scale=h/540;
-      ctx.drawImage(images['gun'+view.weapon],w/2-480*scale+sway,h*kick*.044+Math.abs(sway),960*scale,h);
-      if(kick>.03){
-        ctx.globalCompositeOperation='lighter';
-        halo(ctx,muzzle.x,muzzle.y,h*.27,view.weapon===2?blue:gold,kick);
-        ctx.globalCompositeOperation='source-over';
+      if(equipped!==view.weapon){
+        equipped=view.weapon;
+        for(let i=1;i<4;i++) images['gun'+i].hidden=equipped!==i;
+        flash.style.color=equipped===2?blue:gold;
       }
+      const hit=motion?kick:0;
+      kit.style.transform='translate3d('+sway/h*100+'vh,'+(hit*4.4+Math.abs(sway)*100/h)+'vh,0) rotate('+(-hit*1.6)+'deg)';
+      flash.style.opacity=kick;
     }
     // Wide soft light from a downsampled copy. The HUD is composited afterward.
-    blur.drawImage(canvas,0,0,bloom.width,bloom.height);
-    ctx.globalCompositeOperation='lighter';
-    ctx.globalAlpha=.12;
-    ctx.drawImage(bloom,0,0,w,h);
-    ctx.globalAlpha=1;
-    ctx.globalCompositeOperation='source-over';
+    if(scale>=.68){
+      blur.drawImage(canvas,0,0,bloom.width,bloom.height);
+      ctx.globalCompositeOperation='lighter';
+      ctx.globalAlpha=.16;
+      ctx.drawImage(bloom,0,0,w,h);
+      ctx.globalAlpha=1;
+      ctx.globalCompositeOperation='source-over';
+    }
     ctx.fillStyle=vignette;
     ctx.fillRect(0,0,w,h);
+    renderMs+=performance.now()-start;
   }
-  return {draw};
+  return {draw,dispose:()=>kit.remove()};
 }

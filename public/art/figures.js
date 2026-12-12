@@ -1,31 +1,146 @@
+import {banner} from './banner.js';
+import {armor,cast,cable,capsule,loft,hub,hoop,soot,iron,edge,copper} from './foundry.js';
 import * as T from 'three';
-import {box, shell, mesh, cyl, teamColors, batch, strut, finish, glow, wear} from './mesh.js';
+import {box, shell, mesh, cyl, teamColors, batch, strut, finish, glow} from './mesh.js';
 
 const graphite=0x242e40, metal=0x71849c, brass=0xd58a41, ceramic=0xdce5ea, recess=0x0c101c;
 const enamel=0xf65920, cyan=0x46eeff, rubber=0x171921;
 const gunCache=new Map();
-const grain=wear();
-grain.repeat.set(2,2);
-const armor=new T.MeshStandardMaterial({map:grain,roughnessMap:grain,vertexColors:true,roughness:.36,metalness:.38,flatShading:true});
-
 function plate(g,x,y,z,w,h,d,color,bevel=.2) {
-  const part=shell(g,x,y,z+d/2,w,h,w,h,d,color,bevel);
-  part.rotation.x=-Math.PI/2;
-  return part;
+  return cast(g,x,y,z,w,h,d,color,Math.min(.24,bevel));
 }
 function tube(g,x,y,z,front,back,length,color,bright=false,sides=16) {
-  const t=cyl(g,x,y,z,front,back,length,color,sides,bright);
+  const t=cyl(g,x,y,z,front,back,length,color,Math.max(sides,40),bright);
   t.rotation.x=-Math.PI/2;
   return t;
 }
 function assemble(group) {
-  batch(group);
-  for(const part of group.children) if(part.material?.isMeshStandardMaterial) part.material=armor;
-  return group;
+  return batch(group,armor,1.23);
 }
 
 export const muzzleZ=[0,-1.04,-.86,-.74];
 const accents=[0,0xffbc52,cyan,0xff5825];
+
+// Recessed hardware, cable loops and an offset spine keep the three profiles
+// identifiable in the corner of the screen as well as on a pickup cradle.
+function equipment(g,slot,w,hot) {
+  const enamel=slot===1?0xb4aa89:slot===2?0x1d5566:0xa73116;
+  const ink=0xe4d5ae;
+  for(const s of [-1,1]){
+    cast(g,s*(w+.021),.011,-.02,.033,.151,.347,iron);
+    for(let j=0;j<3;j++) {
+      const z=.096-j*.111;
+      cast(g,s*(w+.038),.012,z,.018,.129,.106,enamel);
+      const bolt=hub(g,s*(w+.047),.052,z+.02,.014,edge);
+      hub(g,bolt.position.x+s*.003,.052,z+.02,.008,soot);
+      for(let i=0;i<3;i++)cast(g,s*(w+.049),-.011,z-i*.017,.008,.041,.009,soot).rotation.x=-.35;
+    }
+    cast(g,s*w*.83,.097,-.008,.073,.045,.324,iron);
+    for(const z of [.118,-.131]){
+      cyl(g,s*w*.83,.119,z,.013,.014,.01,soot,12);
+      cyl(g,s*w*.83,.125,z,.008,.008,.004,edge,6);
+    }
+    for(let j=0;j<2;j++){
+      const path=[[s*(w+.01),.076,.14],[s*(w+.062),.085,.072],[s*(w+.068),.06,-.105],
+        [s*(w+.064),.057,-.224],[s*(w+.025),.02,-.315]].map(([x,y,z])=>[x,y-.021*j,z]);
+      cable(g,path,.012,j?soot:0xcba171);
+      cable(g,path.map(([x,y,z])=>[x,y+.007,z]),.003,j?hot:ink,j===1);
+    }
+    for(let i=0;i<6;i++){
+      const line=cast(g,s*(w+.01),.122,.047-i*.025,.041,.005,.013,i%2?soot:ink);
+      line.rotation.y=-s*.33;
+    }
+  }
+  if(slot===2){
+    // Split magnetic yoke with two braided coolant rails and inspection ports.
+    for(const s of [-1,1]){
+      cast(g,s*.116,.068,-.49,.082,.074,.371,enamel);
+      cast(g,s*.116,.1,-.517,.066,.018,.273,graphite);
+      for(let i=0;i<8;i++){
+        const z=-.418-i*.027;
+        cast(g,s*.117,.111,z,.045,.006,.012,i<6?hot:0xeefaff,.15,true).rotation.y=-.37*s;
+        cast(g,s*.163,.021,z,.011,.088,.017,iron).rotation.x=.32;
+      }
+      for(const z of [-.675,-.347]){
+        cast(g,s*.114,.048,z,.102,.171,.038,metal);
+        cyl(g,s*.113,.138,z,.013,.013,.018,soot,10);
+      }
+      cable(g,[[s*.083,.097,-.23],[s*.097,.158,-.333],[s*.078,.142,-.57],[s*.08,.089,-.72]],.017,soot);
+      cable(g,[[s*.083,.11,-.23],[s*.097,.174,-.333],[s*.078,.158,-.57],[s*.08,.103,-.72]],.005,hot,true);
+    }
+    for(let j=0;j<6;j++)hoop(g,0,.024,-.325-j*.057,.082,.011,j%2?brass:edge);
+    cast(g,0,.102,-.017,.166,.092,.395,soot);
+    cast(g,0,.148,-.02,.14,.026,.368,iron);
+    cast(g,0,.168,.013,.11,.018,.238,soot);
+    for(let i=0;i<9;i++)cast(g,0,.178,.102-i*.024,.073,.006,.012,i<7?hot:0x226f79,.16,true);
+    for(const s of [-1,1]){
+      cast(g,s*.062,.169,-.174,.034,.072,.071,enamel);
+      cast(g,s*.062,.2,-.16,.016,.012,.026,hot,.12,true);
+    }
+  } else if(slot===1){
+    // Smoked, recessed optic with reticle, scalloped collars and hood.
+    for(const [z,r,paint] of [[.122,.098,soot],[.133,.096,iron],[.14,.085,soot],[.143,.076,brass],[-.27,.097,brass]])
+      hoop(g,0,.175,z,r,.008,paint);
+    tube(g,0,.175,.138,.073,.073,.005,0x042136,true,48);
+    hoop(g,0,.175,.144,.047,.0019,0x27b9c9,true);
+    for(let j=0;j<4;j++){
+      const a=j*Math.PI/2;
+      box(g,.043*Math.cos(a),.175+.043*Math.sin(a),.145,.038,.002,.002,0xffba55,true).rotation.z=a;
+    }
+    capsule(g,-.028,.21,.144,.015,.004,.002,0x91fbff).rotation.z=.4;
+    for(let j=0;j<32;j++){
+      const a=j*Math.PI/16;
+      cast(g,.096*Math.sin(a),.175+.096*Math.cos(a),.078,.008,.009,.085,j%4?iron:brass).rotation.z=-a;
+    }
+    for(const x of [-.071,.071]){
+      hub(g,x,.175,-.115,.046,iron);
+      hub(g,x*1.2,.175,-.115,.041,soot);
+      hub(g,x*1.32,.175,-.115,.026,edge);
+      hub(g,x*1.38,.175,-.115,.019,brass);
+    }
+    for(let j=0;j<6;j++)cyl(g,0,.264+j*.005,-.145,.047,.047,.004,j%2?brass:soot,32);
+    for(const s of [-1,1])cable(g,[[s*.087,.09,-.23],[s*.12,.115,-.33],[s*.095,.077,-.51],[s*.038,.032,-.62]],.013,enamel);
+  } else {
+    for(let j=0;j<16;j++) {
+      const a=j*Math.PI/8;
+      const x=Math.sin(a),y=Math.cos(a);
+      cast(g,x*.19,.046+y*.19,-.276,.069,.035,.298,j%2?soot:enamel).rotation.z=-a;
+      cast(g,x*.208,.046+y*.208,-.242,.021,.007,.122,j%2?iron:hot,.1,j%2===0).rotation.z=-a;
+      for(const z of [-.49,-.055])cast(g,x*.195,.046+y*.195,z,.056,.032,.061,iron).rotation.z=-a;
+    }
+    for(const z of [-.613,-.437,-.102,-.006])hoop(g,0,.046,z,z<-.5?.164:.191,.012,edge);
+    for(const s of [-1,1]){
+      tube(g,.193*s,-.003,-.31,.069,.072,.55,soot);
+      for(let j=0;j<9;j++)hoop(g,.193*s,-.003,-.135-j*.036,.069,.006,j%3?metal:brass);
+      cast(g,s*.076,.211,-.295,.051,.055,.41,enamel);
+      for(let i=0;i<7;i++)cast(g,s*.078,.24,-.16-i*.031,.036,.006,.016,i%2?ink:soot).rotation.y=.27*s;
+    }
+    cast(g,0,.248,-.135,.101,.059,.245,iron);
+    cast(g,0,.277,-.131,.075,.014,.192,recess);
+    for(let j=0;j<3;j++)cast(g,0,.286,-.082-j*.05,.047,.009,.021,hot,.15,true);
+  }
+}
+
+export function medkit(){
+  const g=new T.Group();
+  cast(g,0,0,0,1.02,.69,.48,soot);
+  for(const s of [-1,1]){
+    cast(g,0,0,s*.212,.87,.593,.13,0x9aada7);
+    cast(g,0,0,s*.285,.53,.54,.072,0x12342e);
+    cast(g,0,0,s*.33,.44,.135,.028,0x54ffc1,.18,true);
+    cast(g,0,0,s*.33,.135,.44,.028,0x54ffc1,.18,true);
+    for(const t of [-1,1]){
+      cast(g,t*.444,s*.24,0,.185,.255,.56,iron);
+      cast(g,s*.365,0,t*.283,.063,.518,.042,soot);
+      for(let i=-2;i<=2;i++)box(g,s*.365,i*.074,t*.307,.043,.048,.013,0x37ffac,true);
+      tube(g,s*.454,t*.271,.287,.029,.029,.039,edge);
+    }
+    cyl(g,s*.53,0,0,.078,.078,.47,0x37ffac,16,true);
+    for(const t of [-1,1])cyl(g,s*.53,t*.21,0,.102,.102,.105,graphite,24);
+  }
+  cable(g,[[-.235,.331,0],[-.199,.46,0],[0,.474,0],[.199,.46,0],[.235,.331,0]],.038,edge);
+  return assemble(g);
+}
 
 function buildGun(slot) {
   const g=new T.Group(), accent=accents[slot];
@@ -128,6 +243,18 @@ function buildGun(slot) {
     plate(g,0,.202,-.14,.078,.064,.254,rubber);
     for(let j=0;j<3;j++)box(g,0,.237,-.04-j*.045,.046,.006,.022,0xffba41,true);
   }
+  if(slot!==2){
+    const z=slot===1?-1.046:-.735;
+    const y=slot===1?.01:.046;
+    const r=slot===1?.051:.153;
+    tube(g,0,y,z,r,r,.022,soot);
+    for(let n=0;n<3;n++)hoop(g,0,y,z-.013,r*(.96-n*.21),r*.047,n===1?accent:metal,n===1);
+    for(let n=0;n<8;n++) {
+      const a=n*Math.PI/4;
+      tube(g,Math.sin(a)*r*.78,y+Math.cos(a)*r*.78,z-.012,r*.095,r*.095,.02,soot);
+    }
+  }
+  equipment(g,slot,wide,accent);
   return assemble(g);
 }
 
@@ -149,77 +276,121 @@ export function hands() {
   return assemble(g);
 }
 
-function joint(parent,x,y,z,w,h,d,color) {
-  const part=mesh(parent,new T.SphereGeometry(1,10,7),finish(color),x,y,z);
-  part.scale.set(w,h,d);
-  return part;
-}
-
-export function createSoldier(team) {
-  const tc=teamColors[team], group=new T.Group(), torso=new T.Group(), legs=[], knees=[];
-  group.add(torso);
-  torso.position.y=.85;
-  // Articulate the upper body around the hips.
-  const suit=new T.Group();
-  suit.position.y=-.85;
-  torso.add(suit);
-  shell(suit,0,.73,0,.38,.28,.433,.31,.24,rubber);
-  for(let j=0;j<4;j++)shell(suit,0,.89+j*.066,0,.37,.305,.42,.32,.058,j===0?metal:graphite);
-  shell(suit,0,1.08,0,.384,.33,.607,.375,.26,tc.dark);
-  shell(suit,0,1.3,0,.61,.39,.4,.315,.158,tc.armor);
-  for(const s of [-1,1]){
-    const chest=shell(suit,s*.131,1.154,-.142,.189,.12,.294,.197,.228,tc.armor);
-    chest.rotation.z=-s*.15;
-    strut(suit,[s*.037,1.265,-.232],[s*.196,1.314,-.235],.024,.018,tc.light,true);
-    shell(suit,s*.19,.805,0,.094,.226,.107,.24,.114,metal);
-    // Twin thrusters and shoulder pauldrons.
-    tube(suit,s*.146,1.254,.197,.119,.112,.17,graphite);
-    shell(suit,s*.145,1.046,.224,.134,.165,.188,.18,.402,tc.armor);
-    box(suit,s*.145,1.25,.316,.103,.327,.038,recess);
-    for(let i=0;i<3;i++)box(suit,s*.145,1.341-i*.042,.337,.071,.022,.01,tc.light,true);
-    cyl(suit,s*.145,1.036,.213,.077,.057,.089,metal);
-    cyl(suit,s*.145,.99,.213,.045,.045,.013,tc.signal,8,true);
-    joint(suit,s*.302,1.319,0,.143,.135,.154,graphite);
-    const pauldron=shell(suit,s*.333,1.245,0,.25,.387,.216,.292,.193,tc.armor,.31);
-    pauldron.rotation.z=-s*.32;
-    shell(suit,s*.39,1.408,0,.208,.272,.133,.213,.064,metal);
-    box(suit,s*.472,1.355,0,.018,.034,.206,tc.light,true);
-    strut(suit,[s*.302,1.32,0],[s*.361,1.055,-.055],.148,.152,rubber);
-    joint(suit,s*.361,1.07,-.055,.092,.103,.1,graphite);
-    const end=s===1?-.293:-.546;
-    strut(suit,[s*.361,1.064,-.055],[s*.11,1.171,end],.14,.146,tc.armor);
-    joint(suit,s*.122,1.171,end,.082,.078,.091,rubber);
+const suits=new Map();
+function exosuit(team) {
+  const tc=teamColors[team], torso=new T.Group(),g=new T.Group(),legs=[],knees=[];
+  torso.add(g);
+  g.position.y=-.85;
+  const paint=team?0x1581bc:0xc33220, enamel=team?0x173f60:0x72211c;
+  const lamp=team?0x54eeff:0xffab48;
+  // Pressure suit and floating abdominal armor.
+  loft(g,0,0,0,[[.715,.36,.26],[.79,.435,.31],[.96,.345,.273],[1.28,.56,.33],[1.43,.39,.28]],rubber,.69);
+  for(let i=0;i<4;i++){
+    const y=.897+i*.057;
+    loft(g,0,y,0,[[0,.356,.322],[.039,.406,.369],[.052,.383,.338]],i===3?enamel:iron);
+    cast(g,0,y+.025,-.171,.139,.044,.042,graphite);
+    for(const s of [-1,1])cast(g,s*.126,y+.031,-.162,.104,.037,.039,paint).rotation.z=.17*s;
   }
-  shell(suit,0,1.43,0,.31,.274,.28,.258,.091,recess);
-  joint(suit,0,1.634,-.025,.168,.184,.179,tc.armor);
-  shell(suit,0,1.477,-.074,.187,.198,.324,.298,.17,graphite);
-  shell(suit,0,1.609,-.101,.302,.246,.34,.235,.103,recess);
-  shell(suit,0,1.644,-.117,.299,.231,.307,.235,.041,tc.light,.25,true);
-  shell(suit,0,1.703,-.044,.358,.36,.208,.223,.116,tc.armor);
+  loft(g,0,0,0,[[1.114,.394,.314],[1.196,.562,.414],[1.346,.64,.42],[1.436,.464,.345],[1.465,.313,.287]],enamel);
+  loft(g,0,0,0,[[.765,.44,.316],[.79,.493,.386],[.89,.435,.339]],soot);
+  cast(g,0,.84,-.189,.15,.094,.059,edge);
+  cast(g,0,.84,-.223,.119,.064,.014,soot);
   for(const s of [-1,1]){
-    const ear=cyl(suit,.16*s,1.631,-.036,.078,.078,.051,metal);
-    ear.rotation.z=Math.PI/2;
-    strut(suit,[s*.108,1.499,-.153],[s*.164,1.619,-.113],.063,.084,tc.armor);
+    const x=s*.14;
+    const chest=loft(g,x,1.12,-.176,[[0,.117,.094,0,-s*.02],[.045,.228,.131],[.144,.285,.16],[.186,.266,.129],[.246,.197,.108,.031]],paint,.46);
+    chest.rotation.z=s*.177;
+    strut(g,[s*.039,1.25,-.264],[s*.215,1.301,-.24],.033,.026,soot);
+    strut(g,[s*.047,1.255,-.275],[s*.18,1.294,-.258],.013,.014,lamp,true);
+    cast(g,x,1.365,-.153,.088,.148,.103,iron).rotation.x=.41;
+    for(let i=0;i<3;i++)box(g,x,1.345+i*.019,-.222+i*.009,.065,.009,.008,soot);
+    for(let j=0;j<2;j++){
+      cast(g,s*(.118+.076*j),.832,-.154+j*.038,.07,.119,.091,iron);
+      cast(g,s*(.118+.076*j),.856,-.204+j*.038,.055,.047,.022,enamel);
+    }
+    // Two vented jets, armored shoulder bell and recessed elbow.
+    cyl(g,x,1.227,.232,.122,.096,.46,iron,24);
+    for(let i=0;i<6;i++)cyl(g,x,1.009+i*.023,.232,.105,.107,.009,edge,20);
+    cyl(g,x,.995,.232,.084,.078,.028,lamp,24,true);
+    cast(g,x,1.275,.265,.19,.345,.186,paint);
+    cast(g,x,1.297,.363,.136,.221,.036,soot);
+    for(let j=0;j<4;j++)cast(g,x,1.222+.043*j,.391,.094,.019,.029,j===3?lamp:edge,.14,j===3);
+    capsule(g,s*.303,1.33,0,.127,.142,.147,iron);
+    const guard=loft(g,.346*s,1.192,0,[[0,.193,.325],[.027,.239,.365],[.085,.271,.398],[.166,.259,.361],[.23,.213,.302],[.274,.12,.206]],paint,.68);
+    guard.rotation.z=s*.29;
+    cast(g,s*.374,1.272,-.18,.119,.144,.057,enamel).rotation.z=.28*s;
+    for(let i=0;i<2;i++)cast(g,s*.389,1.281+i*.035,-.214,.092,.017,.015,tc.light).rotation.z=.24*s;
+    for(const [r,c,off] of [[.102,soot,.443],[.085,metal,.466],[.073,enamel,.477],[.048,soot,.49],[.034,lamp,.496]])
+      hub(g,s*off,1.319,-.02,r,c);
+    capsule(g,s*.339,1.161,-.021,.094,.183,.116,rubber);
+    capsule(g,s*.348,1.042,-.063,.097,.103,.11,iron);
+    const start=new T.Vector3(s*.348,1.042,-.063);
+    const end=new T.Vector3(s===1?.133:-.033,1.158,s===1?-.32:-.571);
+    const fore=new T.Group(),dir=end.clone().sub(start);
+    fore.position.copy(start);
+    fore.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),dir.clone().normalize());
+    g.add(fore);
+    const len=dir.length();
+    cyl(fore,0,len*.5,0,.075,.098,len,rubber,18);
+    loft(fore,0,0,0,[[.026,.145,.154],[.074,.217,.22],[len*.68,.162,.187],[len*.81,.14,.145]],paint);
+    for(let i=0;i<3;i++)cyl(fore,0,len*.82+i*.018,0,.084,.084,.013,i===1?graphite:edge,18);
+    capsule(fore,0,len+.062,0,.084,.109,.075,soot);
+    for(let j=0;j<4;j++)cast(fore,-.073,len+j*.035,0,.036,.032,.106,iron);
+    cable(g,[[s*.101,1.43,.204],[s*.265,1.38,.19],[s*.273,1.183,.134],[s*.19,1.038,0]],.028,graphite);
+    cable(g,[[s*.16,1.393,-.183],[s*.075,1.436,-.192],[s*.056,1.513,-.145]],.017,soot);
   }
+  // The helmet is a separate swept crown, smoked face shield and breather.
+  cyl(g,0,1.448,0,.167,.181,.074,iron,32);
+  loft(g,0,0,-.025,[[1.458,.193,.249],[1.501,.268,.315],[1.61,.346,.373],[1.727,.327,.352],[1.797,.19,.205]],graphite,.69);
+  loft(g,0,0,-.053,[[1.578,.238,.327],[1.619,.344,.362],[1.675,.352,.385],[1.699,.313,.331]],0x09111c,.55);
+  loft(g,0,0,-.061,[[1.667,.349,.387],[1.711,.369,.372],[1.777,.292,.307,.026],[1.815,.191,.209,.04],[1.824,.113,.145,.052]],paint,.65);
+  cast(g,0,1.783,-.078,.073,.071,.24,iron).rotation.x=-.34;
+  for(const s of [-1,1]){
+    strut(g,[0,1.624,-.251],[s*.116,1.648,-.232],.024,.018,lamp,true);
+    strut(g,[s*.116,1.648,-.232],[s*.15,1.661,-.202],.016,.013,lamp,true);
+    cast(g,s*.103,1.546,-.163,.073,.132,.128,paint).rotation.z=-s*.39;
+    for(const [r,x,c] of [[.089,.157,soot],[.072,.179,metal],[.055,.196,enamel],[.025,.208,soot]])hub(g,s*x,1.626,-.037,r,c);
+    cable(g,[[s*.159,1.619,-.072],[s*.134,1.567,-.168],[s*.068,1.512,-.207]],.014,iron);
+  }
+  cast(g,0,1.546,-.207,.121,.092,.107,iron);
+  for(let i=0;i<4;i++)cast(g,0,1.517+i*.018,-.263,.084,.009,.01,soot);
   assemble(torso);
   for(const s of [-1,1]){
-    const leg=new T.Group(), knee=new T.Group();
-    leg.position.set(s*.131,.832,0);
-    group.add(leg);
-    shell(leg,0,-.385,0,.156,.183,.217,.247,.383,tc.dark);
-    shell(leg,s*.038,-.306,-.018,.146,.192,.204,.229,.231,tc.armor);
+    const leg=new T.Group(),knee=new T.Group();
+    leg.position.set(s*.139,.82,0);
+    leg.rotation.z=s*.22;leg.rotation.y=-s*.16;
+    loft(leg,0,0,0,[[-.395,.146,.17],[-.283,.191,.247],[-.151,.227,.261],[0,.184,.176]],rubber,.73);
+    loft(leg,s*.014,-.316,-.018,[[0,.147,.213],[.055,.197,.249],[.172,.215,.258],[.244,.192,.226]],enamel,.5);
+    cast(leg,.071*s,-.19,-.084,.107,.179,.135,paint);
+    cast(leg,0,-.204,-.139,.066,.154,.037,iron).rotation.z=-.18*s;
+    for(let j=0;j<2;j++)cyl(leg,0,-.261+j*.102,0,.134,.134,.021,graphite,24);
     assemble(leg);
-    knee.position.y=-.375;
-    leg.add(knee);
-    joint(knee,0,0,0,.094,.092,.112,recess);
-    shell(knee,0,-.11,-.086,.118,.107,.184,.124,.168,metal);
-    shell(knee,0,-.35,.019,.141,.175,.192,.218,.277,tc.armor);
-    box(knee,0,-.206,.128,.076,.212,.035,graphite);
-    shell(knee,0,-.457,-.06,.195,.346,.153,.248,.144,rubber);
-    shell(knee,0,-.455,-.064,.201,.356,.192,.349,.041,metal);
+    knee.position.y=-.375;leg.add(knee);
+    capsule(knee,0,0,0,.098,.096,.11,soot);
+    cast(knee,0,-.03,-.116,.179,.182,.108,metal,.26).rotation.x=.29;
+    cast(knee,0,-.03,-.161,.126,.112,.054,enamel,.24).rotation.x=.29;
+    loft(knee,0,0,.014,[[-.386,.146,.179],[-.31,.177,.21],[-.145,.207,.262],[-.047,.152,.195]],paint,.59);
+    cast(knee,s*.023,-.213,-.112,.132,.176,.068,iron).rotation.x=.18;
+    for(let j=0;j<3;j++)cast(knee,0,-.302-.031*j,-.026,.186,.023,.218,rubber);
+    cast(knee,0,-.395,-.061,.201,.124,.355,graphite,.24);
+    cast(knee,0,-.392,-.163,.204,.086,.144,iron);
+    cast(knee,0,-.447,-.061,.209,.035,.37,soot);
+    for(const j of [-1,1]){
+      hub(knee,j*.087,-.01,-.012,.066,iron);
+      hub(knee,j*.096,-.01,-.012,.041,enamel);
+      cast(knee,j*.084,-.207,-.057,.045,.163,.087,enamel).rotation.z=-j*.13;
+    }
     assemble(knee);
-    legs.push(leg); knees.push(knee);
+    legs.push(leg);knees.push(knee);
   }
+  return {torso,legs};
+}
+export function createSoldier(team) {
+  if(!suits.has(team)) suits.set(team,exosuit(team));
+  const template=suits.get(team);
+  const group=new T.Group(),torso=template.torso.clone(),legs=template.legs.map(l=>l.clone());
+  const knees=legs.map(l=>l.children.find(c=>c.isGroup));
+  torso.position.y=.85;
+  group.add(torso,...legs);
   const armory=[null,weapon(1),weapon(2),weapon(3)];
   for(const item of armory.slice(1)){
     item.scale.setScalar(.74);
@@ -232,27 +403,7 @@ export function createSoldier(team) {
 }
 
 function bannerTexture(team) {
-  const canvas=document.createElement('canvas');
-  canvas.width=256;canvas.height=192;
-  const ctx=canvas.getContext('2d');
-  ctx.fillStyle=teamColors[team].cloth;
-  ctx.fillRect(0,0,256,192);
-  ctx.fillStyle=team===0?'#7c332b':'#17556d';
-  ctx.beginPath();ctx.moveTo(148,0);ctx.lineTo(256,0);ctx.lineTo(256,192);ctx.lineTo(75,192);ctx.fill();
-  ctx.fillStyle='#e1dabc';
-  ctx.fillRect(10,5,2,182);ctx.fillRect(17,5,5,182);
-  ctx.fillRect(0,13,256,3);ctx.fillRect(0,174,256,3);
-  ctx.strokeStyle='#fff0cc';ctx.lineWidth=10;ctx.lineJoin='miter';ctx.lineCap='square';
-  ctx.beginPath();
-  if(team===0) {
-    ctx.moveTo(71,124);ctx.lineTo(120,58);ctx.lineTo(169,124);
-    ctx.moveTo(98,125);ctx.lineTo(120,95);ctx.lineTo(142,125);
-  } else {
-    ctx.moveTo(113,57);ctx.lineTo(77,92);ctx.lineTo(113,128);
-    ctx.moveTo(128,57);ctx.lineTo(164,92);ctx.lineTo(128,128);
-    ctx.moveTo(121,83);ctx.lineTo(121,102);
-  }
-  ctx.stroke();
+  const canvas=banner(team);
   const tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;
   return tex;
 }

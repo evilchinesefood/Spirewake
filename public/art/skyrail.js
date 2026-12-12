@@ -1,13 +1,14 @@
 import * as T from 'three';
 import {platforms, anchors, supplies} from '../../shared/arena.js';
 import {box, cyl, mesh, glow, finish, batch, strut, seeded} from './mesh.js';
-import {weapon} from './figures.js';
+import {structure} from './foundry.js';
+import {weapon,medkit} from './figures.js';
 
 export const colors={rocket:0xff772e,sniper:0x9e88ff,health:0x37ffac};
 const gold=0xffc45d;
 const dark=0x182133;
 const steel=0x65738a;
-const ring=new T.TorusGeometry(.63,.056,6,32);
+const ring=new T.TorusGeometry(.63,.048,10,52);
 const wire=new T.CylinderGeometry(.036,.036,1,6);
 const up=new T.Vector3(0,1,0);
 
@@ -35,21 +36,21 @@ function causeways(scene) {
       }
     }
     if(!w.pillar) {
-      cyl(g,x,y-.88,z,1.7,.91,.61,dark,12);
+      cyl(g,x,y-.88,z,1.7,.91,.61,dark,28);
       cyl(g,x,y-1.22,z,1.07,.78,.18,0x57eaff,12,true);
       glow(scene,0x48dafc,5,.68).position.set(x,y-1.43,z);
     }
   }
   for(const item of supplies) {
     const {x,y,z,kind}=item;
-    cyl(g,x,y+.054,z,1.16,1.28,.12,dark,12);
-    cyl(g,x,y+.13,z,1.13,1.14,.052,colors[kind],12,true);
-    cyl(g,x,y+.178,z,.94,1.07,.07,steel,12);
-    cyl(g,x,y+.219,z,.88,.9,.026,dark,12);
+    cyl(g,x,y+.054,z,1.16,1.28,.12,dark,28);
+    cyl(g,x,y+.13,z,1.13,1.14,.052,colors[kind],28,true);
+    cyl(g,x,y+.178,z,.94,1.07,.07,steel,28);
+    cyl(g,x,y+.219,z,.88,.9,.026,dark,28);
     const circle=mesh(g,ring,finish(colors[kind],true),x,y+.245,z);
     circle.rotation.x=Math.PI/2;
   }
-  scene.add(batch(g));
+  scene.add(batch(g,structure,.25));
 }
 
 // One additive draw for all hot debris, contrails, suit exhaust and pickup motes.
@@ -113,23 +114,32 @@ export function skyrail(arena,scene){
     scene.add(g);
     return g;
   });
+  // Small distant drops use the same prelit silhouette as Fast. Switch back
+  // to the rotating mesh before a player approaches or zooms in.
+  const silhouettes={};
+  for(const [kind,file] of Object.entries({health:'supply',sniper:'drop1',rocket:'drop3'})){
+    const map=new T.TextureLoader().load('/art/baked/'+file+'.webp');
+    map.colorSpace=T.SRGBColorSpace;
+    silhouettes[kind]=new T.SpriteMaterial({map,alphaTest:.36,transparent:false});
+  }
+  const caseModel=medkit();
   const loot=supplies.map(({kind,x,y,z})=>{
     const root=new T.Group();
     root.position.set(x,y,z);
     let model;
     if(kind==='health'){
-      model=new T.Group();
-      box(model,0,0,0,.93,.3,.32,colors.health,true);
-      box(model,0,0,0,.3,.93,.32,colors.health,true);
-      batch(model);
+      model=caseModel.clone();
     } else {
       model=weapon(kind==='rocket'?3:1);
       model.scale.setScalar(1.48);
-      model.position.x=.38;
+      model.position.z=kind==='rocket'?.385:.594;
     }
     const pivot=new T.Group();
     root.add(pivot);
     pivot.add(model);
+    const distant=new T.Sprite(silhouettes[kind]);
+    distant.scale.set(2.5,1.25,1);
+    root.add(distant);
     glow(pivot,colors[kind],2.8,.53);
     // Light shaft with soft sides and a falloff towards the top.
     const beam=new T.ShaderMaterial({
@@ -140,7 +150,7 @@ export function skyrail(arena,scene){
     });
     const shaft=mesh(root,new T.PlaneGeometry(2.35,4),beam,0,2.2,0);
     scene.add(root);
-    return {root,pivot,shaft};
+    return {root,pivot,model,distant,shaft};
   });
   const ropes=Array.from({length:8},()=>mesh(scene,wire,finish(gold,true)));
   const lastBounce=new Map();
@@ -150,10 +160,14 @@ export function skyrail(arena,scene){
     const pulse=tick>=1/35;
     if(pulse)tick=0;
     for(const m of markers)m.quaternion.copy(camera.quaternion);
-    loot.forEach(({root,pivot,shaft},i)=>{
+    loot.forEach(({root,pivot,model,distant,shaft},i)=>{
       root.visible=state?.pickups[i].available??true;
       pivot.position.y=1.17+.11*Math.sin(time*3+i);
-      pivot.rotation.y=1.57+time*1.9;
+      const threshold=(view.zoom?75:23)+(distant.visible?0:3);
+      distant.visible=!!distant.material.map.image && camera.position.distanceToSquared(root.position)>threshold**2;
+      distant.position.y=pivot.position.y;
+      model.visible=!distant.visible;
+      pivot.rotation.y=supplies[i].kind==='health'?time*.86:1.57+time*1.12;
       shaft.rotation.y=camera.rotation.y;
       if(root.visible && pulse && (i+Math.floor(time*35))%6===0){
         const {x,y,z,kind}=supplies[i];
