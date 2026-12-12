@@ -13,8 +13,8 @@ export function finish(color, bright = false) {
 }
 
 export const teamColors = [
-  { armor: 0xad2f24, signal: 0xff533c, light: 0xffc397, dark: 0x502c28, cloth: '#c63c35' },
-  { armor: 0x267da5, signal: 0x42e1ff, light: 0xc0fbff, dark: 0x234355, cloth: '#197f9d' }
+  { armor: 0xf32922, signal: 0xff533c, light: 0xffc397, dark: 0x832229, cloth: '#c63c35' },
+  { armor: 0x1086ff, signal: 0x42e1ff, light: 0xc0fbff, dark: 0x113e94, cloth: '#197f9d' }
 ];
 
 export function mesh(parent, geometry, material, x = 0, y = 0, z = 0) {
@@ -63,13 +63,35 @@ export function strut(parent, from, to, w, d, color, bright = false) {
   return obj;
 }
 
+// Subtle brushed grain and chipped paint shared by all hard surfaces.
+export function wear() {
+  const random=seeded(77);
+  const canvas=document.createElement('canvas');
+  canvas.width=canvas.height=512;
+  const ctx=canvas.getContext('2d');
+  ctx.fillStyle='#f4f4f4';ctx.fillRect(0,0,512,512);
+  for(let i=0;i<38000;i++){
+    ctx.fillStyle=i%3?'#00000025':'#ffffffa8';
+    ctx.fillRect(random()*512,random()*512,random()*8,random()*1.6);
+  }
+  for(let i=0;i<280;i++) {
+    const x=random()*512,y=random()*512;
+    ctx.beginPath();ctx.moveTo(x,y);
+    ctx.lineTo(x+random()*30,y+random()*20);
+    ctx.strokeStyle='#13182345';ctx.stroke();
+  }
+  const map=new T.CanvasTexture(canvas);
+  map.wrapS=map.wrapT=T.RepeatWrapping;
+  return map;
+}
+
 // Fold fixed parts into two draw calls, retaining per-face colors and lit/emitting surfaces.
-const batchLit = new T.MeshStandardMaterial({vertexColors: true, roughness: 0.85, metalness: 0.14, flatShading: true});
+const batchLit = new T.MeshStandardMaterial({map:wear(), vertexColors: true, roughness: 0.52, metalness: 0.24, flatShading: true});
 const batchGlow = new T.MeshBasicMaterial({vertexColors: true});
 export function batch(group) {
   group.updateWorldMatrix(true, true);
   const inverse = group.matrixWorld.clone().invert();
-  const bins = [{p:[], n:[], c:[]}, {p:[], n:[], c:[]}];
+  const bins = [{p:[], n:[], c:[], uv:[]}, {p:[], n:[], c:[]}];
   const solid = [];
   const point = new T.Vector3(), normal = new T.Vector3(), tint = new T.Color();
   group.traverse(obj => {
@@ -86,6 +108,11 @@ export function batch(group) {
       normal.fromBufferAttribute(n, j).applyMatrix3(norm).normalize();
       tint.copy(obj.material.color);
       if (c) tint.multiply(new T.Color(c.getX(j), c.getY(j), c.getZ(j)));
+      if(buffer.uv) {
+        const nx=Math.abs(normal.x), ny=Math.abs(normal.y), nz=Math.abs(normal.z);
+        const u=nx>nz && nx>ny ? point.z : point.x;
+        buffer.uv.push(u, ny>nx && ny>nz ? point.z : point.y);
+      }
       buffer.p.push(point.x, point.y, point.z);
       buffer.n.push(normal.x, normal.y, normal.z);
       buffer.c.push(tint.r, tint.g, tint.b);
@@ -99,6 +126,7 @@ export function batch(group) {
     geom.setAttribute('position', new T.Float32BufferAttribute(b.p, 3));
     geom.setAttribute('normal', new T.Float32BufferAttribute(b.n, 3));
     geom.setAttribute('color', new T.Float32BufferAttribute(b.c, 3));
+    if(b.uv)geom.setAttribute('uv', new T.Float32BufferAttribute(b.uv,2));
     mesh(group, geom, i ? batchGlow : batchLit);
   });
   return group;

@@ -249,3 +249,98 @@ test('unassisted bots cross both bridges, fight, escort, retrieve and finish a r
   assert.deepEqual(flagTeams, new Set([0, 1]));
   for (const role of ['attack', 'retrieve', 'escort', 'return', 'defend']) assert.ok(roles.has(role), role);
 });
+
+test('directional dash respects analog direction, cooldown and walls', () => {
+  const m = fullRoom();
+  place(m, 0, 0, 32);
+  m.input(0, {forward: 1, strafe: 1, dodge: 'dash'});
+  m.step(.1);
+  const p = stateOf(m, 0);
+  assert.ok(Math.abs(Math.hypot(p.vx, p.vz) - 27) < .001);
+  assert.ok(Math.abs(p.vx + p.vz) < .001);
+  m.input(0, {dodge: 'back'});
+  m.step(tick);
+  assert.equal(stateOf(m, 0).nextDodge, p.nextDodge);
+  assert.ok(stateOf(m, 0).vz < 0);
+  m.step(1);
+  place(m, 0, 6, 36);
+  m.input(0, {forward: -1, dodge: 'dash'});
+  m.step(.25);
+  assert.ok(stateOf(m, 0).z < 38);
+});
+
+test('air strafing builds speed and an air dash preserves momentum until landing', () => {
+  const m = fullRoom();
+  place(m, 0, -10, 30);
+  m.input(0, {forward: 1});
+  m.step(.3);
+  const running = stateOf(m, 0);
+  m.input(0, {strafe: 1, jump: true});
+  m.step(.2);
+  const strafing = stateOf(m, 0);
+  assert.ok(strafing.vx > 4 && strafing.vz === running.vz);
+  m.input(0, {dodge: 'dash', forward: 1});
+  m.step(.1);
+  assert.equal(stateOf(m, 0).airDash, false);
+  assert.equal(stateOf(m, 0).airJump, true);
+  m.input(0, {});
+  m.step(.25);
+  const coasting = stateOf(m, 0);
+  assert.ok(!coasting.grounded && coasting.vz < running.vz);
+  m.step(.5);
+  assert.ok(stateOf(m, 0).grounded && stateOf(m, 0).airDash);
+});
+
+test('salvo fans out, gives one muzzle event and locks the next shot', () => {
+  const m = fullRoom();
+  place(m, 0, 0, 35);
+  m.input(0, {weapon: 3, alt: true});
+  m.step(tick);
+  assert.equal(m.snapshot().effects.filter(e => e.kind === 'salvo').length, 1);
+  m.step(.2);
+  const {projectiles, effects} = m.snapshot();
+  assert.equal(projectiles.length, 3);
+  assert.deepEqual(projectiles.map(q => Math.sign(q.x)), [1, 0, -1]);
+  assert.ok(projectiles.every(q => q.kind === 'salvo'));
+  assert.equal(effects.length, 0); // muzzle has expired
+  m.input(0, {weapon: 3, fire: true});
+  m.step(.25);
+  assert.equal(m.snapshot().projectiles.length, 3);
+});
+
+test('confirmed hits report actual damage, kills restore up to 25 health and splash pushes survivors', () => {
+  const m = fullRoom();
+  place(m, 0, 0, 35);
+  place(m, 4, 0, 29);
+  place(m, 5, 2, 29);
+  place(m, 1, -2, 29);
+  m.players[0].hp = 60;
+  m.players[4].hp = 42;
+  m.input(0, {weapon: 3, fire: true});
+  m.step(.25);
+  const impacts = m.snapshot().effects.filter(e => e.kind === 'impact');
+  assert.equal(impacts.length, 2);
+  assert.ok(impacts.some(e => e.owner === 0 && e.victim === 4 && e.lethal && e.amount === 42));
+  assert.equal(stateOf(m, 0).hp, 85);
+  assert.ok(stateOf(m, 5).x > 2);
+  assert.equal(stateOf(m, 1).x, -2);
+  assert.equal(stateOf(m, 1).hp, 100);
+  m.damage(m.players[5], m.players[0], 100);
+  assert.equal(stateOf(m, 0).hp, 100);
+});
+
+test('simultaneous jump and dash survive another input before the next server tick', () => {
+  const m = fullRoom();
+  m.input(0, {forward: 1, jump: true, seq: 1});
+  m.input(0, {forward: 1, dodge: 'dash', seq: 2});
+  m.input(0, {forward: 1, seq: 3});
+  m.step(1/60);
+  const player = stateOf(m, 0);
+  assert.equal(player.ack, 3);
+  assert.equal(player.vz, -27);
+  assert.ok(player.vy > 8 && !player.grounded && player.airJump);
+  m.step(.2);
+  const next = stateOf(m, 0);
+  assert.ok(next.y > 1 && next.airJump);
+  assert.equal(next.nextDodge, player.nextDodge);
+});

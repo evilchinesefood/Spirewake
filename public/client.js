@@ -1,5 +1,8 @@
+import { Predictor } from './prediction.js';
+import { dashCooldown, runSpeed } from '../shared/movement.js';
 import { setSound, sound, wakeSound } from './audio.js';
 
+const predictor = new Predictor();
 const $ = (id) => document.getElementById(id);
 const canvas = $('world');
 const weaponNames = ['', 'Sniper rifle', 'Shock rifle', 'Rocket launcher'];
@@ -90,6 +93,8 @@ let jump = false;
 let dodge = null;
 let tabHeld = false;
 let fireUntil = 0;
+let hitUntil = 0;
+let dashUntil = 0;
 let damageUntil = 0;
 let noticeUntil = 0;
 let boardKey = '';
@@ -102,7 +107,7 @@ function sendInput() {
   if (socket?.readyState !== WebSocket.OPEN || !self?.alive || state?.phase !== 'playing') return;
   const active = controlling();
   const now = performance.now();
-  socket.send(JSON.stringify({
+  const input = {
     type: 'input',
     forward: active ? Number(keys.has('KeyW')) - Number(keys.has('KeyS')) : 0,
     strafe: active ? Number(keys.has('KeyD')) - Number(keys.has('KeyA')) : 0,
@@ -110,7 +115,9 @@ function sendInput() {
     fire: active && (buttons.fire || now < pulseUntil.fire),
     alt: active && (buttons.alt || now < pulseUntil.alt),
     jump: active && jump, dodge: active ? dodge : null,
-  }));
+  };
+  predictor.record(input, now);
+  socket.send(JSON.stringify(input));
   jump = false;
   dodge = null;
 }
@@ -222,6 +229,7 @@ $('join-form').addEventListener('submit', event => {
 function showWeapon() {
   if (weaponShown === view.weapon) return;
   weaponShown = view.weapon;
+  $('alternate').textContent = ['', 'Scope', 'Shock orb', 'Triple salvo'][view.weapon];
   $('weapon-name').textContent = weaponNames[view.weapon];
   for (const element of document.querySelectorAll('[data-slot]')) {
     element.classList.toggle('selected', Number(element.dataset.slot) === view.weapon);
@@ -260,6 +268,9 @@ document.addEventListener('keydown', event => {
     } else lastTap.set(event.code, now);
     keys.add(event.code);
     sendInput();
+  } else if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') {
+    event.preventDefault();
+    if (!event.repeat) { dodge = 'dash'; sendInput(); }
   } else if (event.code === 'Space') {
     event.preventDefault();
     if (!event.repeat) { jump = true; sendInput(); }
@@ -289,7 +300,7 @@ function mouseButton(event, pressed) {
   if (buttons[key] === pressed) return;
   buttons[key] = pressed;
   // Keep a short click alive across one simulation tick. Scope follows the button itself.
-  if (pressed && (key === 'fire' || view.weapon === 2)) pulseUntil[key] = performance.now() + 35;
+  if (pressed && (key === 'fire' || view.weapon !== 1)) pulseUntil[key] = performance.now() + 35;
   view.zoom = controlling() && view.weapon === 1 && buttons.alt;
   $('scope').hidden = !view.zoom;
   sendInput();
@@ -333,7 +344,11 @@ function receiveState(next) {
   if (!self) return;
   clearTimeout(connectTimer);
   const freshRound = !previous || previous.round !== state.round;
-  if (freshRound || (!oldSelf?.alive && self.alive)) {
+  const spawned = freshRound || (!oldSelf?.alive && self.alive);
+  predictor.sync(self, performance.now(), spawned || !self.alive);
+  if (spawned) {
+    dashUntil = hitUntil = damageUntil = 0;
+    $('damage').style.opacity = '0';
     view.yaw = self.yaw;
     view.pitch = self.pitch;
     view.weapon = self.weapon;
@@ -349,7 +364,12 @@ function receiveState(next) {
       damageUntil = performance.now() + 230;
       sound('hit');
     }
-    if (self.kills > oldSelf.kills) showNotice('Elimination', 'frag');
+    if (self.nextDodge > oldSelf.nextDodge) {
+      dashUntil = performance.now() + 245;
+      sound('dash');
+    }
+    if (self.vy > 7 && self.vy > oldSelf.vy + 2) sound('jump', .55);
+    if (!oldSelf.grounded && self.grounded && oldSelf.vy < -4) sound('land', .6);
     for (const flag of state.flags) {
       const oldFlag = previous.flags.find(other => other.team === flag.team);
       if (!oldFlag || (oldFlag.state === flag.state && oldFlag.carrier === flag.carrier)) continue;
@@ -360,10 +380,18 @@ function receiveState(next) {
     state.score.forEach((score, team) => { if (score > previous.score[team]) showNotice(teamNames[team] + ' team captured', 'score'); });
     const knownEffects = new Set(previous.effects.map(fx => fx.id));
     for (const fx of state.effects) if (!knownEffects.has(fx.id)) {
-      playAction(fx, fx.kind, self, fx.kind === 'beam' || fx.kind === 'sniper');
+      if (fx.kind === 'impact') {
+        if (fx.owner === id && fx.victim !== id) {
+          hitUntil = performance.now() + (fx.lethal ? 350 : 180);
+          $('hit-marker').classList.toggle('lethal', fx.lethal);
+          $('hit-number').textContent = fx.amount;
+          if (fx.lethal) showNotice('Eliminated  /  ' + state.players[fx.victim].name, 'frag');
+          else sound('confirm');
+        }
+      } else {
+        playAction(fx, fx.kind, self, fx.kind !== 'blast' && fx.kind !== 'combo');
+      }
     }
-    const knownShots = new Set(previous.projectiles.map(projectile => projectile.id));
-    for (const projectile of state.projectiles) if (!knownShots.has(projectile.id)) playAction(projectile, projectile.kind, self, true);
   }
   if (state.phase === 'results' && previous?.phase !== 'results') clearControls();
   $('red-score').textContent = state.score[0];
@@ -444,6 +472,22 @@ function draw(now) {
   if (damageUntil) {
     $('damage').style.opacity = Math.max(0, (damageUntil - now) / 230);
     if (damageUntil <= now) damageUntil = 0;
+  }
+  view.reduceMotion = motionPreference.matches;
+  view.body = controlling() ? predictor.predict(self, state.time, now) : self;
+  if (self) {
+    const speed = Math.hypot(view.body.vx, view.body.vz);
+    const velocity = String(Math.round(speed));
+    if ($('velocity').textContent !== velocity) $('velocity').textContent = velocity;
+    const charge = Math.min(1, Math.max(0, 1 - (self.nextDodge - state.time) / dashCooldown));
+    $('dash-fill').style.transform = 'scaleX(' + charge + ')';
+    $('mobility').classList.toggle('ready', charge === 1 && self.airDash);
+    $('mobility').classList.toggle('boost', speed > runSpeed + .5);
+    const status = now < dashUntil ? 'Dashing' : !self.grounded ? (self.airJump ? 'Airborne' : 'Double jump') : 'Dash';
+    if ($('dash-state').textContent !== status) $('dash-state').textContent = status;
+    $('rush').style.opacity = motionPreference.matches ? 0 : Math.max(0, (dashUntil - now) / 245);
+    $('hit-marker').hidden = now >= hitUntil;
+    $('crosshair').classList.toggle('fired', view.firing);
   }
   world.draw(state, id, view, !state && motionPreference.matches ? 0 : dt);
   requestAnimationFrame(draw);

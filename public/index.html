@@ -59,10 +59,13 @@
     <div id="objective"></div>
     <div id="scope" hidden aria-hidden="true"></div>
     <div id="crosshair" aria-hidden="true"><i></i></div>
+    <div id="rush" aria-hidden="true"></div>
+    <div id="hit-marker" hidden><i></i><span id="hit-number"></span></div>
+    <div id="mobility"><span id="dash-state">Dash</span><div><i id="dash-fill"></i></div><b id="velocity">0</b> m/s</div>
     <div id="damage" aria-hidden="true"></div>
     <p id="announcement" role="status"></p>
     <div id="vitals"><div class="hud-label" id="allegiance"></div><div class="health"><span class="health-mark" aria-hidden="true">+</span><strong id="hp">100</strong><span>HP</span></div><div class="health-track" role="meter" aria-label="Health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i></i></div></div>
-    <div id="loadout"><div class="hud-label">Equipped</div><strong id="weapon-name">Shock rifle</strong><div class="weapon-slots" aria-label="Weapon slots"><span data-slot="1">1</span><span data-slot="2">2</span><span data-slot="3">3</span></div></div>
+    <div id="loadout"><div class="hud-label">RMB &nbsp; / &nbsp; <span id="alternate"></span></div><strong id="weapon-name">Shock rifle</strong><div class="weapon-slots" aria-label="Weapon slots"><span data-slot="1">1</span><span data-slot="2">2</span><span data-slot="3">3</span></div></div>
   </section>
 
   <section id="respawn-panel" hidden aria-live="polite"><p class="eyebrow">Eliminated</p><h2>Respawning</h2><p id="respawn-time"></p></section>
@@ -87,7 +90,7 @@
 
   <dialog id="controls-dialog" aria-labelledby="controls-heading">
     <div class="dialog-head"><h2 id="controls-heading">Controls</h2><button class="icon-button" type="button" data-close aria-label="Close controls"><svg class="icon"><use href="#cross"/></svg></button></div>
-    <dl class="bindings"><div><dt>Move / aim</dt><dd>W A S D <span>/</span> Mouse</dd></div><div><dt>Fire / alternate</dt><dd>Left <span>/</span> Right click</dd></div><div><dt>Sniper zoom</dt><dd>Hold right click</dd></div><div><dt>Jump / double jump</dt><dd>Space <span>/</span> Space again</dd></div><div><dt>Dodge</dt><dd>Double-tap movement</dd></div><div><dt>Switch weapons</dt><dd>1 2 3 <span>/</span> Wheel</dd></div><div><dt>Scoreboard</dt><dd>Hold Tab</dd></div><div><dt>Release mouse</dt><dd>Esc</dd></div></dl>
+    <dl class="bindings"><div><dt>Move / aim</dt><dd>W A S D <span>/</span> Mouse</dd></div><div><dt>Fire / alternate</dt><dd>Left <span>/</span> Right click</dd></div><div><dt>Right click</dt><dd>Zoom / Orb / Triple salvo</dd></div><div><dt>Shock combo</dt><dd>Shoot an orb with a beam</dd></div><div><dt>Jump / double jump</dt><dd>Space <span>/</span> Space again</dd></div><div><dt>Ground / air dash</dt><dd>Shift or double-tap WASD</dd></div><div><dt>Switch weapons</dt><dd>1 2 3 <span>/</span> Wheel</dd></div><div><dt>Scoreboard</dt><dd>Hold Tab</dd></div><div><dt>Release mouse</dt><dd>Esc</dd></div></dl>
   </dialog>
   <dialog id="invite-dialog" aria-labelledby="invite-heading"><div class="dialog-head"><h2 id="invite-heading">Room invite</h2><button class="icon-button" type="button" data-close aria-label="Close room invite"><svg class="icon"><use href="#cross"/></svg></button></div><label for="invite-link">Copy this room link</label><input id="invite-link" type="url" readonly></dialog>
   <noscript>Enable JavaScript to enter the arena.</noscript>

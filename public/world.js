@@ -1,9 +1,9 @@
 import * as T from 'three';
-import {stands} from '../shared/arena.js';
+import {stands, floorY} from '../shared/arena.js';
 import {buildArena} from './art/arena.js';
 import {buildSpace} from './art/space.js';
-import {createSoldier, createFlag, waveFlag, weapon, hands} from './art/figures.js';
-import {mesh, finish, glow} from './art/mesh.js';
+import {createSoldier, createFlag, waveFlag, weapon, hands, muzzleZ} from './art/figures.js';
+import {mesh, finish, glow, teamColors, seeded} from './art/mesh.js';
 
 const ico = new T.IcosahedronGeometry(1,0);
 const orbShape = new T.IcosahedronGeometry(1,1);
@@ -13,16 +13,31 @@ const shadow = new T.CircleGeometry(1,14);
 const shadowMat = new T.MeshBasicMaterial({color:0x161c22,transparent:true,opacity:.40,depthWrite:false});
 const up = new T.Vector3(0,1,0);
 const target = new T.Vector3();
+const isShot=e=>!['impact','combo','blast'].includes(e.kind);
 const damp = (rate, dt) => 1-Math.exp(-rate*dt);
 
-function lights(scene, intensity=1) {
-  scene.add(new T.HemisphereLight(0xdde8ed,0x80776b,1.88*intensity));
-  const sun=new T.DirectionalLight(0xffe0b1,2.38*intensity);
-  sun.position.set(-31,52,21);
+function lights(scene, hands=false) {
+  scene.add(new T.HemisphereLight(0xb2ccff,0x625486,hands ? 1.65 : 1.12));
+  const sun=new T.DirectionalLight(0xffcca1,hands ? 3.3 : 3.9);
+  sun.position.set(-69,46,-50);
   scene.add(sun);
-  const fill=new T.DirectionalLight(0x84b4ce,.78*intensity);
-  fill.position.set(23,13,-36);
+  const fill=new T.DirectionalLight(0x729dff,hands ? 2.4 : 1.65);
+  fill.position.set(23,12,36);
   scene.add(fill);
+  if(hands) return;
+  sun.castShadow=true;
+  Object.assign(sun.shadow.camera,{left:-64,right:64,bottom:-54,top:54,near:2,far:190});
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.mapSize.set(2048,2048);
+  sun.shadow.normalBias=.048;
+  sun.shadow.bias=-.00019;
+  sun.shadow.autoUpdate=false;
+  sun.shadow.needsUpdate=true;
+  for(const [i,stand] of stands.entries()){
+    const light=new T.PointLight(teamColors[i].signal,170,18);
+    light.position.set(0,4,stand.z*.92);
+    scene.add(light);
+  }
 }
 
 function fading(color, opacity=1, wireframe=false) {
@@ -30,86 +45,124 @@ function fading(color, opacity=1, wireframe=false) {
     blending:T.AdditiveBlending, toneMapped:false});
 }
 
-function bolt(parent, a, b, radius, material) {
-  const v = b.clone().sub(a);
-  if (v.lengthSq() < .0001) return;
-  const obj=mesh(parent,rod,material);
+function setRay(obj,a,b) {
+  const v=target.copy(b).sub(a);
   obj.position.copy(a).lerp(b,.5);
-  obj.scale.set(radius,v.length(),radius);
+  obj.scale.y=v.length();
   obj.quaternion.setFromUnitVectors(up,v.normalize());
-  return obj;
 }
 
-function createEffect(e,localId,camera) {
+function createEffect(e) {
   const group=new T.Group();
   const ray=e.kind==='beam' || e.kind==='sniper';
+  const impact=e.kind==='impact';
+  const combo=e.kind==='combo';
+  const color=ray ? (e.kind==='sniper'?0xffb656:0x39caff) :
+    impact ? teamColors[e.team].signal : combo ? 0x8760ff : 0xff6618;
+  const start=new T.Vector3(e.x,e.y,e.z);
+  const end=ray ? new T.Vector3(e.ex,e.ey,e.ez) : start;
+  const beams=[];
   if(ray) {
-    const a=new T.Vector3(e.x,e.y,e.z), b=new T.Vector3(e.ex,e.ey,e.ez);
-    if(e.owner===localId) a.set(.26,-.18,-.76).applyQuaternion(camera.quaternion).add(camera.position);
-    const color=e.kind==='sniper'?0xffce90:0x69dfff;
-    bolt(group,a,b,e.kind==='sniper'?.016:.039,fading(color,.7));
-    bolt(group,a,b,.015,fading(0xf5fff0));
-    const tip=glow(group,color,.9,.65);
-    tip.position.copy(b);
+    for(const [r,c,opacity] of [[.073,color,.21],[.033,color,.86],[.013,0xffffff,1]]){
+      const obj=mesh(group,rod,fading(c,opacity));
+      obj.scale.set(r,1,r);
+      beams.push(obj);
+    }
+    glow(group,color,1.3,.85).position.copy(end);
   } else {
-    group.position.set(e.x,e.y,e.z);
-    const combo=e.kind==='combo';
-    const color=combo?0x87ddff:0xff944a;
-    mesh(group,ico,fading(color,.75,true));
-    mesh(group,orbShape,fading(combo?0x7299ff:0xffbd70,.20)).scale.setScalar(.65);
-    const ring=mesh(group,hoop,fading(combo?0xf0d7ff:0xffd0a2,.82));
-    ring.rotation.x=Math.PI/2.4;
-    const flash=glow(group,color,3.4,.90);
-    flash.position.y=.05;
+    group.position.copy(start);
+    if(!impact) {
+      const ring=mesh(group,hoop,fading(combo?0x91cbff:0xffae4c,.72));
+      ring.rotation.x=Math.PI/2.4;
+      const cloud=mesh(group,orbShape,fading(color,.15));
+      cloud.scale.setScalar(.72);
+    }
+    glow(group,color,impact?2.6:4,1);
+    glow(group,0xfff6ce,impact?.85:1.65,.95);
+    const random=seeded(e.id);
+    const sparks=new T.InstancedMesh(rod,fading(0xffffff),impact&&!e.lethal?16:44);
+    const spark=new T.Object3D();
+    for(let i=0;i<sparks.count;i++){
+      const direction=new T.Vector3(random()-.5,random()-.38,random()-.5).normalize();
+      spark.position.copy(direction).multiplyScalar(.3+random()*.95);
+      spark.quaternion.setFromUnitVectors(up,direction);
+      spark.scale.set(.008,.04+random()*.34,.008);
+      spark.updateMatrix();
+      sparks.setMatrixAt(i,spark.matrix);
+      sparks.setColorAt(i,new T.Color(i%3?color:0xfff5dd));
+    }
+    group.add(sparks);
   }
   group.traverse(o=>{if(o.material) o.userData.opacity=o.material.opacity;});
-  return {group,ray,age:0,radius:e.kind==='combo'?6.4:3.65,ttl:ray?.17:.43};
+  const radius=impact ? (e.lethal?2.1:1.05) : combo?6.4:3.65;
+  return {group,ray,beams,start,end,color,owner:e.owner,age:0,radius,ttl:ray?.135:impact?.27:.43};
 }
 
 function discard(group) {
   group.removeFromParent();
   group.traverse(obj=>{
+    if (obj.isInstancedMesh) obj.dispose();
     if (obj.material?.transparent && obj.material!==shadowMat) obj.material.dispose();
   });
 }
 
 function projectile(q) {
   const root=new T.Group(), orb=q.kind==='orb';
-  const color=orb?0x67ceff:0xff8f48;
+  const color=orb?0x67ceff:0xff6e23;
   const body=mesh(root,orb?orbShape:ico,finish(orb?0xa9fcff:0xffbe78,true));
-  body.scale.setScalar(orb?.27:.15);
+  body.scale.setScalar(orb?.27:.174);
   const ring=mesh(root,hoop,finish(orb?0x8d99ff:0xffaf6f,true));
   ring.scale.setScalar(orb?.40:.18);
-  const halo=glow(root,color,orb?1.85:1.45,.77);
+  const halo=glow(root,color,orb?2.46:2.12,.77);
   const trail=mesh(root,rod,finish(color,true));
   trail.visible=false;
-  trail.scale.set(.058,.76,.058);
+  trail.scale.set(.045,2.42,.045);
+  if (!orb){
+    const plume=glow(root,0xff5b13,1,.96);
+    trail.add(plume);
+    plume.scale.set(24,.45,1);
+  }
   return {group:root,body,ring,halo,trail,orb};
 }
 
 export function createWorld(canvas) {
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
   renderer.outputColorSpace=T.SRGBColorSpace;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.6));
+  // Bound fill cost on high-DPI screens. Scale only the 3D buffer so the HUD
+  // and aim point stay at native resolution, even on integrated graphics.
+  let resolution=1, sampleTime=0, frames=0;
   renderer.autoClear=false;
   renderer.setClearColor(0x0b1422);
   const scene=new T.Scene();
-  scene.fog=new T.FogExp2(0x53636c,.00305);
+  scene.fog=new T.FogExp2(0x494273,.0057);
+  renderer.shadowMap.enabled=true;
+  renderer.shadowMap.type=T.PCFSoftShadowMap;
   lights(scene);
+  const arena=new T.Group();
+  buildArena(arena);
+  arena.traverse(o=>{
+    if (o.isMesh && o.material.isMeshStandardMaterial) o.castShadow=o.receiveShadow=true;
+  });
+  scene.add(arena);
   const sky=buildSpace(scene);
-  buildArena(scene);
 
   const camera=new T.PerspectiveCamera(75,1,.08,950);
   camera.rotation.order='YXZ';
   const handScene=new T.Scene(), handCam=new T.PerspectiveCamera(57,1,.02,3);
-  lights(handScene,.87);
+  lights(handScene,true);
   const held=new T.Group();
   handScene.add(held);
   held.scale.setScalar(.55);
   held.add(hands());
   const firstWeapons=[null,weapon(1),weapon(2),weapon(3)];
   for(const item of firstWeapons.slice(1))held.add(item);
-  const muzzle=glow(held,0xfad6aa,.24,.92);
+  const muzzle=glow(held,0xfad6aa,.77,.92);
+  const origin=new T.Vector3();
+  const fill=new T.PointLight(0x54dcff,.1,1);
+  held.add(fill);
+  const burst=new T.PointLight(0xffffff,0,12);
+  scene.add(burst);
+  let bank=0, rush=0, recoil=0, fired=false;
   const flags=stands.map((s,i)=>{
     const flag=createFlag(i);
     flag.pole.position.set(s.x,.55,s.z);
@@ -120,11 +173,23 @@ export function createWorld(canvas) {
   let elapsed=0, phase=0, lastW=0, lastH=0, wasPlaying=false, lastRound=null;
   let currentGun=2, switchOffset=0, walking=0;
 
-  function resize() {
+  function resize(dt) {
+    if (dt>0 && !document.hidden) {
+      frames++;
+      sampleTime+=dt;
+      if (sampleTime>=1.5) {
+        const fps=frames/sampleTime;
+        const next=fps<40 ? Math.max(.6,resolution-.2) : fps>57 ? Math.min(1,resolution+.1) : resolution;
+        if(next!==resolution)lastW=0;
+        resolution=next;
+        frames=sampleTime=0;
+      }
+    }
     const w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight);
     if(w===lastW && h===lastH)return;
     lastW=w;lastH=h;
-    renderer.setSize(w,h,false);
+    const density=Math.min(window.devicePixelRatio||1,1.6,Math.sqrt(2500000/(w*h)));
+    renderer.setDrawingBufferSize(w,h,density*resolution);
     camera.aspect=handCam.aspect=w/h;
     camera.updateProjectionMatrix();
     handCam.updateProjectionMatrix();
@@ -133,14 +198,25 @@ export function createWorld(canvas) {
   function avatars(state,localId,dt) {
     const present=new Set();
     for(const p of state.players) {
-      if (p.id===localId || !p.alive) continue;
+      if(p.id===localId) continue;
+      if(!p.alive){
+        const fallen=soldiers.get(p.id);
+        if(fallen?.group.visible && p.respawn>2.74) {
+          present.add(p.id);
+          const t=(3-p.respawn)/.26;
+          fallen.torso.rotation.x=t*1.46;
+          fallen.group.scale.setScalar(1-t*t);
+          fallen.flash.visible=false;
+        }
+        continue;
+      }
       present.add(p.id);
       let model=soldiers.get(p.id);
       if (!model || model.team!==p.team) {
         if(model)model.group.removeFromParent();
         model=createSoldier(p.team);model.team=p.team;
         const footprint=mesh(model.group,shadow,shadowMat,0,.028,0);
-        footprint.scale.set(.31,.28,.31);
+        footprint.scale.set(.5,.42,.5);
         footprint.rotation.x=-Math.PI/2;
         model.footprint=footprint;
         scene.add(model.group);soldiers.set(p.id,model);
@@ -151,15 +227,26 @@ export function createWorld(canvas) {
       if(newlyVisible)group.position.copy(dst);
       else group.position.lerp(dst,damp(25,dt));
       group.visible=true;
+      group.scale.setScalar(1);
       const dist=newlyVisible?0:Math.hypot(group.position.x-beforeX,group.position.z-beforeZ);
       const moving=Math.min(1,dist/Math.max(dt*4,.001));
-      model.step+=dist*4.8;
+      model.step+=dist*1.88;
       const stride=Math.sin(model.step)*moving;
       group.rotation.y=p.yaw;
-      model.legs[0].rotation.x=stride*.53; model.legs[1].rotation.x=-stride*.53;
-      model.torso.position.y=Math.abs(stride)*.041;
-      model.torso.rotation.x=T.MathUtils.clamp(p.pitch,-.5,.5)*.22;
-      model.footprint.visible=Math.abs(group.position.y)<.2;
+      for(let i=0;i<2;i++){
+        const swing=i===0 ? stride : -stride;
+        model.legs[i].rotation.x=p.grounded?.25+swing*.61:i===0?.88:.1;
+        model.knees[i].rotation.x=p.grounded?-.27-Math.max(0,-swing)*.68:-.92;
+      }
+      model.flinch*=Math.exp(-dt*13);
+      model.torso.position.y=.85+Math.abs(stride)*.048;
+      model.torso.rotation.x=T.MathUtils.clamp(p.pitch,-.76,.76)*.6-.12*moving+model.flinch*.29;
+      model.torso.rotation.z=model.flinch*.17;
+      model.flash.visible=state.effects.some(e=>e.owner===p.id&&isShot(e));
+      model.flash.position.set(.097,.41,-.35+muzzleZ[p.weapon]*.74);
+      const floor=floorY(p.x,p.z,p.y);
+      model.footprint.visible=Number.isFinite(floor)&&p.y-floor<3;
+      if(model.footprint.visible)model.footprint.position.y=floor-group.position.y+.06;
       for(let i=1;i<=3;i++)model.armory[i].visible=i===p.weapon;
       model.lastX=p.x;model.lastZ=p.z;
     }
@@ -188,6 +275,8 @@ export function createWorld(canvas) {
 
   function combat(state,localId,dt) {
     const present=new Set();
+    let closest=18;
+    burst.intensity=0;
     for(const q of state.projectiles) {
       present.add(q.id);
       let shot=shots.get(q.id);
@@ -201,10 +290,16 @@ export function createWorld(canvas) {
         const dir=delta.normalize();
         shot.trail.quaternion.setFromUnitVectors(up,dir);
         shot.trail.visible=true;
-        shot.trail.position.copy(dir).multiplyScalar(-.39);
+        shot.trail.position.copy(dir).multiplyScalar(-1.24);
       }
       shot.group.position.lerp(dst,damp(27,dt));
       const nearCamera=shot.group.position.distanceTo(camera.position);
+      if(nearCamera<closest) {
+        closest=nearCamera;
+        burst.position.copy(shot.group.position);
+        burst.color.set(shot.orb?0x33acff:0xff5415);
+        burst.intensity=shot.orb?22:14;
+      }
       const apparentScale=q.owner===localId ? T.MathUtils.smoothstep(nearCamera,1.15,3.4) : 1;
       shot.group.visible=apparentScale>.02;
       shot.group.scale.setScalar(apparentScale);
@@ -215,20 +310,33 @@ export function createWorld(canvas) {
     for(const [id,shot] of shots) if(!present.has(id)){discard(shot.group);shots.delete(id);}
     const reported=new Set();
     for(const e of state.effects) {
+      if(['salvo','orb','rocket'].includes(e.kind))continue;
       reported.add(e.id);
       if(effects.has(e.id))continue;
-      const effect=createEffect(e,localId,camera);
+      const victim=soldiers.get(e.victim);
+      if(victim)victim.flinch=1;
+      const effect=createEffect(e);
       effects.set(e.id,effect);scene.add(effect.group);
     }
     for(const [id,fx] of effects) {
-      fx.age+=dt;
       const t=Math.min(1,fx.age/fx.ttl);
       if(t===1){
         fx.group.visible=false;
         if(!reported.has(id)){discard(fx.group);effects.delete(id);}
         continue;
       }
-      if(!fx.ray)fx.group.scale.setScalar(.14+fx.radius*Math.pow(t,.6));
+      if(fx.ray) {
+        const from=fx.owner===localId?origin:fx.start;
+        for(const beam of fx.beams)setRay(beam,from,fx.end);
+      } else fx.group.scale.setScalar(fx.radius*(.27+.73*Math.sqrt(t)));
+      const power=(1-t)**3*(fx.ray?7:fx.radius*34);
+      if(power>burst.intensity){
+        burst.intensity=power;
+        burst.color.set(fx.color);
+        burst.position.copy(fx.end);
+        burst.position.y+=.42;
+      }
+      fx.age+=dt;
       fx.group.traverse(o=>{if(o.material)o.material.opacity=o.userData.opacity*(1-t);});
     }
   }
@@ -256,34 +364,58 @@ export function createWorld(canvas) {
   function draw(state,localId,view={},dt=1/60) {
     dt=Math.max(0,Math.min(dt,.10));
     elapsed+=dt;
-    resize();
+    resize(dt);
     const me=state?.players.find(p=>p.id===localId);
     let drawHands=false;
-    if(!me)preview(dt);
+    if(!me){preview(dt);burst.intensity=0;}
     else {
       const roundChanged=lastRound!==state.round;
-      const eye=target.set(me.x,me.y+(me.alive?1.55:.60),me.z);
+      const body=view.body || me;
+      const eye=target.set(body.x,body.y+(me.alive?1.55:.60),body.z);
       if(!wasPlaying || roundChanged || camera.position.distanceToSquared(eye)>12)camera.position.copy(eye);
-      else camera.position.lerp(eye,damp(32,dt));
-      camera.rotation.set(view.pitch??me.pitch,view.yaw??me.yaw,0,'YXZ');
-      camera.fov=view.zoom?27:76;
+      else camera.position.lerp(eye,damp(68,dt));
+      const active=view.weapon||me.weapon||2;
+      if(active!==currentGun){switchOffset=.14;currentGun=active;}
+      switchOffset*=Math.exp(-dt*14);
+      const motion=view.reduceMotion ? 0 : 1;
+      const yaw=view.yaw??me.yaw;
+      const speed=Math.hypot(body.vx,body.vz);
+      const side=body.vx*Math.cos(yaw)-body.vz*Math.sin(yaw);
+      const boost=body.dodgeUntil>state.time;
+      rush+=(Number(boost)-rush)*damp(boost?28:9,dt);
+      bank+=(T.MathUtils.clamp(side/13,-1,1)-bank)*damp(12,dt);
+      const moving=body.grounded?Math.min(1,speed/10):0;
+      walking+=(moving-walking)*damp(14,dt);
+      const sway=Math.sin(elapsed*12)*walking*motion;
+      recoil*=Math.exp(-dt*14);
+      if(view.firing&&!fired)recoil=active===2?.74:1;
+      fired=view.firing;
+      const kick=recoil*(view.reduceMotion?.34:1);
+      camera.rotation.set((view.pitch??me.pitch)+motion*kick*.016,yaw,
+        -motion*bank*(.025+rush*.038),'YXZ');
+      camera.fov=view.zoom?27:78+motion*(walking*2+rush*9);
       lastRound=state.round;
+      held.position.set(.256+sway*.009-motion*bank*.023,-.244-switchOffset+Math.abs(sway)*.008
+        -motion*(rush*.04+body.vy*.0016),-.465+kick*.067);
+      held.rotation.set(.056+kick*.131,.157,-.052+sway*.016-motion*bank*.099-kick*.071);
+      for(let i=1;i<=3;i++)firstWeapons[i].visible=i===active;
+      muzzle.visible=fired;
+      muzzle.material.color.set(active===2?0x54dcff:0xff9232);
+      muzzle.material.opacity=Math.min(1,recoil*2.25);
+      muzzle.position.set(0,.028,muzzleZ[active]);
+      fill.color.copy(muzzle.material.color);
+      fill.intensity=.075+recoil*1.7;
+      fill.position.copy(muzzle.position);
+      // Map the separate viewmodel lens back to a world ray at the same pixel.
+      muzzle.getWorldPosition(origin);
+      const ratio=Math.tan(camera.fov*Math.PI/360)/Math.tan(handCam.fov*Math.PI/360);
+      origin.x*=ratio;
+      origin.y*=ratio;
+      if(view.zoom)origin.set(.06,-.09,-.42);
+      origin.applyQuaternion(camera.quaternion).add(camera.position);
       avatars(state,localId,dt);
       objective(state,localId);
       combat(state,localId,dt);
-      const active=view.weapon||me.weapon||2;
-      if(active!==currentGun){switchOffset=.13;currentGun=active;}
-      switchOffset*=Math.exp(-dt*12);
-      const moving=Number(Boolean(view.moving));
-      walking+=(moving-walking)*damp(12,dt);
-      const kick=view.firing?1:0;
-      const sway=Math.sin(elapsed*9)*walking;
-      held.position.set(.318+sway*.007,-.269-switchOffset+Math.abs(sway)*.005,-.49+kick*.016);
-      held.rotation.set(.055+kick*.045,.12,-.035+sway*.012);
-      for(let i=1;i<=3;i++)firstWeapons[i].visible=i===active;
-      muzzle.visible=Boolean(kick);
-      muzzle.material.color.set(active===2?0x82f4ff:0xffbc6f);
-      muzzle.position.set(0,.028,[-.6,-.87,-.64,-.60][active]);
       drawHands=me.alive&&!view.zoom&&state.phase==='playing';
     }
     wasPlaying=Boolean(me);

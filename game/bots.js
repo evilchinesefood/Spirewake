@@ -1,5 +1,6 @@
 import { stands, laneX, groundY, walls } from '../shared/arena.js';
-import { eyeHeight, visible, radius } from './combat.js';
+import { eyeHeight, visible } from './combat.js';
+import { radius } from '../shared/movement.js';
 
 const planar = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const point = (x, z) => ({x, z});
@@ -124,16 +125,24 @@ function spotEnemy(match, p) {
 export function botInput(match, p) {
   const [role, goal] = objective(match, p);
   p.role = role;
-  const dest = steer(p, goal);
-  const dx = dest.x - p.x, dz = dest.z - p.z, distance = Math.hypot(dx, dz);
   const q = spotEnemy(match, p);
+  let dest = steer(p, goal);
+  // Break up single-file runs on the bridges, then rejoin the route. Check
+  // both the sidestep and forward clearance before leaving the safe line.
+  if (q && role !== 'return' && Math.abs(p.z)<23 && planar(p,q)<19) {
+    const center = laneX(p.z, Math.sign(p.x));
+    const offset = 2.1*Math.sin(match.time*4.5 + p.id*2);
+    const weave = point(center+offset,p.z+Math.sign(dest.z-p.z)*4.6);
+    if (walkable(p,weave)) dest=weave;
+  }
+  const dx = dest.x - p.x, dz = dest.z - p.z, distance = Math.hypot(dx, dz);
   let yaw = distance > 0.5 ? Math.atan2(-dx, -dz) : p.yaw;
   let pitch = 0, fire = false, alt = false, weapon = p.weapon;
   if (q) {
     const range = planar(p, q);
     weapon = range > 28 ? 1 : range < 13 && p.id % 2 === 0 ? 3 : 2;
     const jitter = (p.role === 'retrieve' ? 0.048 : 0.077) + 0.55 / Math.max(6, range);
-    const lead = weapon === 3 ? range / 32 : 0;
+    const lead = weapon === 3 ? range / 38 : 0;
     const tx = q.x + q.vx * lead * 0.72 - p.x;
     const tz = q.z + q.vz * lead * 0.72 - p.z;
     const ty = q.y + (weapon === 3 ? 0.25 : 1.15) - (p.y + eyeHeight);
@@ -143,16 +152,19 @@ export function botInput(match, p) {
       p.targetId = q.id;
       p.reactAt = match.time + 0.22 + match.random() * 0.32;
     }
-    fire = match.time >= p.reactAt && match.random() < (role === 'defend' || role === 'retrieve' ? 0.15 : 0.075);
+    const aggression = role === 'defend' || role === 'retrieve' ? .19 : range < 13 ? .24 : .115;
+    fire = match.time >= p.reactAt && match.random() < aggression;
     alt = fire && weapon === 2 && range < 19 && match.random() < 0.16;
   } else p.targetId = null;
   const speed = distance > 0.55 ? 1 / distance : 0;
   const forward = (-dx * Math.sin(yaw) - dz * Math.cos(yaw)) * speed;
   const strafe = (dx * Math.cos(yaw) - dz * Math.sin(yaw)) * speed;
-  // Evasion goes through the same grounded dodge cooldown and collision checks as keyboard input.
+  // Carriers dash along the route, never along an arbitrary aim axis.
   let dodge = null;
   if (role === 'return' && p.grounded && distance > 5 && match.random() < 0.045) {
-    dodge = Math.abs(forward) > Math.abs(strafe) ? (forward > 0 ? 'forward' : 'back') : (strafe > 0 ? 'right' : 'left');
+    dodge = 'dash';
   }
-  return {forward, strafe, yaw, pitch, weapon, fire, alt, dodge, jump: false};
+  const jump = q && p.grounded && role === 'attack' && planar(p,q)<17 &&
+    walkable(p,point(p.x+p.vx*.8,p.z+p.vz*.8)) && match.random()<.095;
+  return {forward, strafe, yaw, pitch, weapon, fire, alt, dodge, jump};
 }

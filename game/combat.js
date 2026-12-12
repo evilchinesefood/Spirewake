@@ -1,12 +1,12 @@
 import { groundY, walls } from '../shared/arena.js';
+import { bodyHeight, radius } from '../shared/movement.js';
 
 export const eyeHeight = 1.55;
-export const bodyHeight = 1.85;
-export const radius = 0.44;
 
 const shotKinds = {
-  rocket: {speed: 30, lifetime: 4, radius: 5.4, damage: 100},
-  orb: {speed: 14, lifetime: 5, radius: 2.5, damage: 58},
+  rocket: {speed: 38, lifetime: 4, radius: 5.4, damage: 100},
+  salvo: {speed: 34, lifetime: 4, radius: 3.6, damage: 56},
+  orb: {speed: 18, lifetime: 5, radius: 2.5, damage: 58},
   combo: {radius: 8, damage: 160},
 };
 
@@ -106,6 +106,12 @@ function explode(match, owner, center, kind, direct) {
     const distance = Math.hypot(center.x - middle.x, center.y - middle.y, center.z - middle.z);
     if (p !== direct && (distance >= spec.radius || !visible(center, middle))) continue;
     const amount = p === direct ? spec.damage : Math.round(spec.damage * (1 - distance / spec.radius));
+    // Blast impulse also makes a deliberate self-launch possible.
+    const force = amount * (p === owner ? .135 : .075) / Math.max(.6, distance);
+    p.vx += (middle.x - center.x) * force;
+    p.vz += (middle.z - center.z) * force;
+    p.vy = Math.max(p.vy, Math.max(.3, middle.y - center.y) * force);
+    p.grounded = false;
     match.damage(p, owner, p.id === owner.id ? amount * 0.45 : amount);
   }
 }
@@ -125,15 +131,20 @@ export function fireWeapon(match, p, alt) {
     } else if (shot.hit) {
       match.damage(shot.hit, p, isShock ? 36 : 72);
     }
-    p.readyToFire = match.time + (isShock ? 0.36 : 0.95);
+    p.readyToFire = match.time + (isShock ? 0.27 : 0.82);
     return;
   }
-  const kind = p.weapon === 2 ? 'orb' : 'rocket';
+  const kind = p.weapon === 2 ? 'orb' : alt ? 'salvo' : 'rocket';
   const spec = shotKinds[kind];
   // Start inside the owner's silhouette; the first sweep covers the muzzle and any nearby wall.
-  match.projectiles.push({id: match.nextId++, kind, owner: p.id, team: p.team, ...start,
-    dir, expires: match.time + spec.lifetime});
-  p.readyToFire = match.time + (kind === 'orb' ? 0.58 : 0.86);
+  effect(match, kind, p, start);
+  for (const offset of kind === 'salvo' ? [-.13, 0, .13] : [0]) {
+    const angle = p.yaw + offset;
+    const direction = {x: -Math.sin(angle) * cp, y: dir.y, z: -Math.cos(angle) * cp};
+    match.projectiles.push({id: match.nextId++, kind, owner: p.id, team: p.team, ...start,
+      dir: direction, expires: match.time + spec.lifetime});
+  }
+  p.readyToFire = match.time + (kind === 'orb' ? .39 : kind === 'salvo' ? 1.17 : .70);
 }
 
 export function stepProjectiles(match, dt) {

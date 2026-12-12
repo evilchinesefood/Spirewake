@@ -34,14 +34,14 @@ nav { gap: 10px; }
 .quiet:hover, .icon-button:hover { background: #39343e; border-color: #f5e8c9aa; }
 .quiet .icon { width: 16px; height: 16px; }
 #lobby { position: fixed; z-index: 1; inset: 0; display: flex; align-items: center; padding: 65px var(--edge) 69px; pointer-events: none; }
-.intro { pointer-events: auto; max-width: min(475px, 100%); }
+.intro { pointer-events: auto; max-width: min(700px, 100%); }
 .eyebrow, .hud-label, #objective, .board-footer, .room-tag, .footer-hint { font: 650 10px/1.3 var(--mono); text-transform: uppercase; letter-spacing: .16em; }
 .eyebrow { gap: 11px; color: var(--amber); font-size: 11px; }
 .dash { width: 28px; height: 2px; background: currentColor; }
 .slash { color: #afb0b6; opacity: .65; }
 h1, h2, p { margin: 0; }
 h1 { margin: clamp(18px, 3.2vh, 32px) 0 0; padding-right: .12em; font: italic 900 clamp(78px, min(10.8vw, 16vh), 200px)/.835 var(--display); text-transform: uppercase; letter-spacing: -.045em; }
-h1 > span { display: block; }
+h1 > span { display: block; white-space: nowrap; }
 h1 small { display: inline-block; position: relative; margin-left: -.12em; font: italic 900 .31em/.9 var(--display); letter-spacing: -.03em; color: var(--amber); vertical-align: .07em; }
 .deck, #pause > p { margin-top: clamp(18px, 3.35vh, 33px); color: #e1dce0; font-size: clamp(15px, 1.15vw, 19px); line-height: 1.53; font-weight: 440; }
 #join-form { display: flex; gap: 9px; margin-top: clamp(20px, 3.65vh, 37px); }
@@ -164,3 +164,30 @@ noscript { position: fixed; bottom: 15%; left: var(--edge); color: var(--amber);
   #join-form { margin-top: 10px; }
   .board { padding: 12px 18px; }
 }
+
+/* Helmet readouts */
+#rush { position:absolute; inset:0; opacity:0; background:repeating-conic-gradient(from 2deg, #97eaffaa 0,transparent .35deg 5deg, #fff9 5.1deg,transparent 5.3deg 13deg), radial-gradient(ellipse,transparent 55%,#00baffb0); mask-image:radial-gradient(ellipse, transparent 53%, #000 87%); }
+#mobility { position:absolute; bottom:5vh; left:50%; transform:translateX(-50%); width:152px; color:#bcc9da; text-align:center; font:700 11px var(--mono); letter-spacing:.09em; text-transform:uppercase; text-shadow:0 1px 4px black; }
+#mobility.ready { color:#9af7ff; }
+#mobility.boost { color:var(--amber); }
+#mobility b { font:italic 900 18px var(--display); color:white; }
+#mobility div { height:5px; margin:6px 0 4px; background:#0d121dbb; transform:skewX(-28deg); }
+#dash-fill { display:block; height:100%; background:currentColor; box-shadow:0 0 10px currentColor; transform-origin:left; }
+#vitals,#loadout { background:linear-gradient(105deg,#050914ed,#1018278c); border-bottom:0; transform:skew(-7deg); bottom:4vh; }
+#vitals { border-left:4px solid var(--team); }
+#loadout { border-right:4px solid var(--amber); }
+#alternate { color:var(--amber); }
+.health-track { height:6px; mask-image:repeating-linear-gradient(90deg,black 0 9%, transparent 9% 10%); }
+.health strong,.team-score strong,#weapon-name { font-weight:900; letter-spacing:-.04em; }
+#weapon-name { font-size:clamp(16px,1.65vw,25px); }
+#crosshair.fired { transform:translate(-50%,-50%) scale(1.27); }
+#hit-marker { position:absolute; top:50%; left:50%; color:#ffea9b; filter:drop-shadow(0 1px 3px #120a00); }
+#hit-marker.lethal { color:#ff564a; }
+#hit-marker i { display:block; position:absolute; width:39px; height:39px; transform:translate(-50%,-50%) rotate(45deg); background:linear-gradient(currentColor,currentColor) center top / 3px 10px no-repeat,linear-gradient(currentColor,currentColor) center bottom / 3px 10px no-repeat,linear-gradient(currentColor,currentColor) left center / 10px 3px no-repeat,linear-gradient(currentColor,currentColor) right center / 10px 3px no-repeat; }
+#hit-marker span { position:absolute; top:-36px; left:24px; font:italic 900 20px var(--display); }
+#controls-dialog { max-height:90vh; }
+@media (max-width:560px) {
+  #mobility { bottom:110px; width:105px; }
+  #vitals { min-width:98px; }
+}
+#mobility { background:radial-gradient(ellipse closest-side,#060d18d4, transparent 150%); text-shadow:0 1px 3px #000,0 0 5px #000; }

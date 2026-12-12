@@ -1,8 +1,9 @@
+import {plating} from './plating.js';
 import * as T from 'three';
 import { stands, pads, walls, terrainStrips, groundY, laneX, perchY } from '../../shared/arena.js';
-import { box, shell, cyl, mesh, strut, teamColors, seeded, batch, glow } from './mesh.js';
+import { box, shell, cyl, mesh, strut, teamColors, seeded, batch, glow, finish } from './mesh.js';
 
-const basalt = 0x354342, deep = 0x293237, skin = 0x63706b, bone = 0xb0a992, copper = 0x92775e, black = 0x20292b;
+const basalt = 0x354260, deep = 0x1b243b, skin = 0x687997, bone = 0xbcc5cb, copper = 0xc17542, black = 0x111525;
 
 function asteroid(parent) {
   const rand = seeded(30197);
@@ -26,7 +27,7 @@ function asteroid(parent) {
     for (let i=0;i<rows.length-1;i++) {
       for (let j=0;j<5;j++) {
         const a=rows[i][j], b=rows[i][j+1], c=rows[i+1][j], d=rows[i+1][j+1];
-        const hue = Math.abs(strip[i].z)<20 ? 0x647064 : 0x626a5f;
+        const hue = Math.abs(strip[i].z)<20 ? 0xf4ffff : 0xeaefff;
         tri(a,c,b,hue,.72+rand()*.36);
         tri(b,c,d,hue,.72+rand()*.36);
       }
@@ -44,7 +45,7 @@ function asteroid(parent) {
         if (edge===inner && rows[i][edge]===0 && rows[i+1][edge]===0) continue;
         for (let q=0;q<3;q++) {
           const a=levels[i][q],b=levels[i+1][q],c=levels[i][q+1],d=levels[i+1][q+1];
-          const palette=[0x6c7166,0x4f5955,0x424b49];
+          const palette=[0x938ea8,0x726a87,0x574967];
           if (direction<0) {
             tri(a,c,b,palette[q],.68+rand()*.55);
             tri(b,c,d,palette[q],.65+rand()*.5);
@@ -73,43 +74,127 @@ function asteroid(parent) {
   rock.setAttribute('position',new T.Float32BufferAttribute(xyz,3));
   rock.setAttribute('color',new T.Float32BufferAttribute(rgb,3));
   rock.computeVertexNormals();
-  const mat = new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:1,side:T.DoubleSide});
+  const uv=[];
+  for(let i=0;i<xyz.length;i+=3) uv.push((xyz[i]+xyz[i+1]*.4)/5.6,(xyz[i+2]+xyz[i+1]*.4)/5.6);
+  rock.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+  const mat = plating();
   mesh(parent,rock,mat);
 }
 
 function route(parent) {
   const path = new T.Group();
   parent.add(path);
-  // Sunken metal bands follow the actual ground profile, including both ramp crests.
-  for (const side of [-1,1]) {
-    for (let z=-37;z<37;z+=1) {
+  for (const [index, strip] of terrainStrips.entries()) {
+    const side=index?1:-1;
+    for(let i=1;i<strip.length;i++) {
+      const a=strip[i-1], b=strip[i];
+      const tc=teamColors[b.z>0?0:1];
+      for(const edge of ['left','right']) {
+        if (!a[edge] && !b[edge]) continue;
+        const rail=(lift,w,h,tint,lit=false) => {
+          const dir=new T.Vector3(b[edge]-a[edge],b.y-a.y,b.z-a.z);
+          const bar=box(path,(a[edge]+b[edge])/2,(a.y+b.y)/2+lift,(a.z+b.z)/2,w,h,dir.length()+.04,tint,lit);
+          bar.rotation.order='YXZ';
+          bar.rotation.y=Math.atan2(dir.x,dir.z);
+          bar.rotation.x=-Math.asin(dir.y/dir.length());
+        };
+        rail(-.38,.53,.83,deep);
+        rail(.053,.11,.023,tc.signal,true);
+        rail(-.26,.55,.093,tc.signal,true);
+        rail(-1.2,.68,.42,skin);
+      }
+    }
+    for(let z=-30;z<31;z++){
       const x=laneX(z,side), nx=laneX(z+1,side);
       const y=groundY(x,z), ny=groundY(nx,z+1);
-      if (!Number.isFinite(y+ny)) continue;
-      const mid=(x+nx)/2, dz = Math.hypot(1,nx-x);
-      for (const offset of [-1.55,1.55]) {
-        const strip=box(path,mid+offset,(y+ny)/2+.035,z+.5,.09,.035,dz+.035,0x9a9a81);
-        strip.rotation.order='YXZ';
-        strip.rotation.y=Math.atan2(nx-x,1);
-        strip.rotation.x=-Math.atan2(ny-y,dz);
+      const tc=teamColors[z<0?1:0];
+      const length=Math.hypot(1,nx-x,ny-y);
+      const section=new T.Group();
+      path.add(section);
+      section.position.set((x+nx)/2,(y+ny)/2+.024,z+.5);
+      section.rotation.order='YXZ';
+      section.rotation.y=Math.atan2(nx-x,1);
+      section.rotation.x=-Math.asin((ny-y)/length);
+      for(const s of [-1,1]) {
+        if(Math.abs(z+.5)>27 && s===-side) continue;
+        box(section,1.98*s,0,0,.31,.038,length+.015,black);
+        box(section,1.98*s,.022,0,.09,.012,length+.015,Math.abs(z)%4===1?tc.light:tc.signal,true);
+        box(section,2.32*s,0,0,.06,.016,length+.015,bone);
+        if(z%4===0) {
+          for(let k=0;k<3;k++) {
+            const dash=box(section,2.66*s,.01,k*.27-.27,.35,.018,.14,0xffad46,true);
+            dash.rotation.y=s*.45;
+          }
+        }
       }
-      if (Math.abs(z)%5!==0 || (side<0 && Math.abs(z)>30)) continue;
-      const team=teamColors[z>0?0:1];
-      const p=box(path,mid+.88*side,(y+ny)/2+.055,z+.5,.12,.035,.65,team.signal,true);
-      p.rotation.y=Math.atan2(nx-x,1);
-      p.rotation.x=-Math.atan2(ny-y,dz);
-    }
-    const y=groundY(side*10,0);
-    const threshold=shell(path,side*10,y+.012,0,8.3,2.4,8.3,2.4,.055,deep,.07);
-    for (let i=-3;i<=3;i++) box(threshold,i,.065,0,.26,.03,1.8,0xb1ae86);
-  }
-  for (const sign of [-1,1]) {
-    for (let i=0;i<4;i++) {
-      const z=sign*(27+i*2.8);
-      shell(path,0,.005,z,3.8+i*.45,2.6,3.8+i*.45,2.6,.035,i%2?skin:basalt,.09);
+      if(Math.abs(z)%7===2) {
+        for(const d of [-1,1])for(const o of [-.24,.24]){
+          strut(section,[0,.025,o+Math.sign(z)*.19],[d*.64,.025,o-Math.sign(z)*.14],.095,.095,tc.light,true);
+        }
+      }
     }
   }
   batch(path);
+}
+
+// Open outriggers sit beyond the collision boundary. Their ribs break up the
+// skyline and frame the bridge without narrowing either route.
+function gantries(parent) {
+  const frame=new T.Group();
+  parent.add(frame);
+  for(const side of [-1,1])for(const sign of [-1,1]){
+    const team=sign>0?0:1, tc=teamColors[team];
+    const x=side*16.8, z=sign*13;
+    const station=new T.Group();
+    frame.add(station);
+    station.position.set(x,1.6,z);
+    station.scale.x=side;
+    shell(station,0,-9,0,5.4,6,3.6,4,14,deep);
+    shell(station,0,.1,0,4.5,4.8,3.9,4.35,1.4,skin);
+    shell(station,0,1.5,0,4,4,3.6,4,.23,tc.signal,.15,true);
+    shell(station,0,2,0,3.9,4.1,2.4,3.1,7.4,basalt);
+    for (const s of [-1,1]) {
+      const point=(a,b,c)=>[a,b,s*c];
+      strut(station,point(1,-3,2.18),point(.6,8.8,1.64),.75,.62,skin);
+      strut(station,point(-1.3,2,1.98),point(-.9,8.8,1.64),.44,.53,tc.armor);
+      strut(station,point(-1.3,2.4,2.28),point(-.9,8.8,1.93),.12,.06,tc.signal,true);
+      for(let i=0;i<6;i++)box(station,-.06,3.3+i*.52,s*(2.02-i*.032),1.24,.29,.26,black);
+      for(const [y,w,color,lit] of [[0,1.5,deep,false],[.66,.44,tc.signal,true],[1,.68,skin,false]]) {
+        strut(station,point(0,7.2+y,1.35),point(-2.7,11.4+y,1.35),w,lit?1.31:1.25,color,lit);
+        strut(station,point(-2.7,11.4+y,1.35),point(-7.3,12.6+y,1.35),w,lit?1.31:1.25,color,lit);
+      }
+      strut(station,point(-1.2,-6,1.5),point(-3.5,-1,1.5),1.4,1.4,skin);
+      for(let i=0;i<4;i++)box(station,-6.9+i*.75,12.24-i*.19,s*1.36,.34,.22,1.07,0xffe6bc,true);
+    }
+    box(station,-1.74,3.02,0,.24,1.83,2.7,tc.dark);
+    for(let i=0;i<4;i++)box(station,-1.89,2.53+i*.33,0,.085,.11,2,tc.signal,true);
+    box(station,-7.32,13.02,0,.72,1.91,4.2,skin);
+    box(station,-7.73,13.02,0,.14,.24,3.9,tc.light,true);
+    for(const loc of [[-6,11.7,0],[-2,3,0]]) {
+      glow(parent,tc.signal,6,.64).position.set(x+side*loc[0],1.6+loc[1],z);
+    }
+    for(const d of [-1,1]){
+      const flare=glow(parent,tc.signal,6,.49);
+      flare.position.set(x-side*4.6,14.2,z+d*2.16);
+      flare.scale.set(8,3,1);
+    }
+    // Outboard suspension lines and buttresses.
+    for (let i=0;i<3;i++) {
+      const pts=[];
+      for(let j=0;j<=16;j++){
+        const t=j/16;
+        pts.push(new T.Vector3(side*(17+3*t+i*.3),10-6*t-(3+i)*Math.sin(Math.PI*t),sign*(13+20*t)));
+      }
+      mesh(frame,new T.TubeGeometry(new T.CatmullRomCurve3(pts),24,.082,5),finish(black));
+    }
+    strut(frame,[side*20,-5,sign*33],[side*14,-9,sign*33],2.4,3.4,deep);
+    shell(frame,side*20,-8,sign*33,5,5,3.1,3.1,13,basalt);
+    shell(frame,side*20,4.2,sign*33,3.6,3.6,3.6,3.6,.34,tc.signal,.16,true);
+    shell(frame,side*20,5,sign*33,3.2,3.2,1.6,2.1,4,skin);
+    box(frame,side*20,10,sign*33,.18,4,.18,copper);
+    glow(parent,tc.signal,3,.95).position.set(side*20,12,sign*33);
+  }
+  batch(frame);
 }
 
 function emblem(parent, x, y, z, size, team, color) {
@@ -142,7 +227,38 @@ function tower(parent, team) {
     box(grp,x,(w.y0+w.y1)/2,z,w.x1-w.x0,w.y1-w.y0,w.z1-w.z0,
       w.y0>0 ? (w.y0>8 ? skin : basalt) : deep);
   }
-  shell(grp,0,.01,45,16.1,14.5,16.1,14.5,.09,0x3c494a,.045);
+  // Recessed portal lights and buttresses.
+  for(const d of [-1,1]) {
+    strut(grp,[d*7.04,.4,37.5],[d*7.74,7.68,37.5],.59,.88,black);
+    strut(grp,[d*7.04,1,37.04],[d*7.74,7.38,37.04],.12,.08,tc.signal,true);
+    box(grp,d*4.02,2.8,37.76,.12,5.4,.08,tc.light,true);
+    for(let i=0;i<6;i++) {
+      box(grp,d*5.85,1.67+i*.51,37.38,1.66,.122,.093,skin);
+      box(grp,d*5.44,10.2+i*.72,52.48,.53,.32,.3,black);
+    }
+    for(const y of [1.1,5.38])glow(parent,tc.signal,4,.68).position.set(d*4,y,sign*37.35);
+    for(let j=0;j<4;j++){
+      box(grp,d*4.9,5.1+j*.63,51.04,3.2,.32,.31,basalt);
+      box(grp,d*4.9,5.1+j*.63,50.84,2.45,.073,.06,tc.signal,true);
+    }
+    for(let j=0;j<3;j++){
+      const z=40+j*4.45;
+      strut(grp,[d*7,5.04,z],[d*4.2,8.05,z],.7,1.02,skin);
+      strut(grp,[d*6.6,5.04,z],[d*3.85,8.05,z],.17,.44,tc.light,true);
+    }
+    strut(grp,[d*6.81,10.5,54],[d*8.2,16.8,54],.68,1.4,deep);
+    strut(grp,[d*8.2,16.8,54],[d*7.1,24.4,54],.51,1.1,skin);
+    strut(grp,[d*8.2,16.8,53.37],[d*7.1,24.4,53.37],.129,.31,tc.signal,true);
+    for(let j=0;j<3;j++)box(grp,d*5.85,14.2+2.48*j,54,4.42,.53,1.22,deep);
+    for(const y of [15,22])box(grp,d*4.25,y,54.22,2.73,.29,3.27,tc.signal,true);
+    // Structural feet at the rear of the spire.
+    shell(grp,d*3,0,53.72,6.48,3.6,5.83,3.27,8.5,deep);
+    box(grp,d*3,.4,55.6,5.9,.185,.12,tc.signal,true);
+  }
+  for(let j=0;j<8;j++)box(grp,-3.5+j,5.49,38.32,.72,.09,.88,0xffe4bd,true);
+  box(grp,0,.03,46,5.6,.056,9.2,tc.dark);
+  for(let i=0;i<5;i++)box(grp,0,.093,42.4+i*.67,4.88,.01,.06,tc.signal,true);
+
   shell(grp,0,.011,35.9,11.4,4,14,4,.085,skin,.14);
   for (const d of [-1,1]) {
     // Portal jambs, armored knees, colored identification rails.
@@ -238,13 +354,14 @@ function tower(parent, team) {
     }
   }
   batch(grp);
-  const beacon = glow(parent,tc.signal,3.5,.56);
-  beacon.position.set(0,32.1,sign*54.05);
+  const beacon = glow(parent,tc.signal,7,.92);
+  beacon.position.set(0,36.4,sign*54.05);
 }
 
 export function buildArena(scene) {
   asteroid(scene);
   route(scene);
+  gantries(scene);
   tower(scene,0);
   tower(scene,1);
 }

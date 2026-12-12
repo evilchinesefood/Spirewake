@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { seeded, mesh, finish, batch } from './mesh.js';
+import { seeded, mesh, finish, batch, glow } from './mesh.js';
 
 const planetSurface = `
   varying vec3 surface;
@@ -20,30 +20,43 @@ const planetSurface = `
   }
   void main(){
     vec3 n=normalize(surface);
-    float elev=terrain(n*3.2+vec3(3.,7.,9.));
-    vec3 sea=mix(vec3(.042,.135,.17),vec3(.115,.28,.30),smoothstep(.28,.56,elev));
-    vec3 shore=mix(vec3(.42,.41,.31),vec3(.23,.32,.27),smoothstep(.48,.65,elev));
-    vec3 base=mix(sea,shore,smoothstep(.505,.525,elev));
-    vec3 spin=n+vec3(sin(n.y*6.+n.z*2.),.0,cos(n.y*5.+n.x*3.))*.17;
-    float clouds=terrain(spin*vec3(6.2,11.6,6.2)+12.);
-    base=mix(base,vec3(.75,.81,.77),smoothstep(.48,.72,clouds)*.92);
-    base=mix(base,vec3(.77,.83,.82),smoothstep(.82,.98,abs(n.y)+.12*elev));
+    vec3 p=n;
+    p.xy=mat2(.96,.28,-.28,.96)*n.xy;
+    float storm=terrain(p*vec3(5.,14.,5.));
+    float lat=p.y+.075*storm+.021*terrain(p*23.);
+    float bands=terrain(vec3(lat*18.,storm*2.,4.));
+    float clouds=terrain(vec3(lat*91.,p.x*8.,p.z*9.));
+    vec3 base=mix(vec3(.014,.025,.092),vec3(.12,.42,.68),smoothstep(.26,.74,bands));
+    base=mix(base,vec3(.81,.74,.72),smoothstep(.48,.75,clouds)*bands);
     float daylight=dot(n,normalize(sun));
-    float illumination=.07+.97*smoothstep(-.20,.72,daylight);
-    float rim=pow(1.-max(dot(n,normalize(cameraPosition-worldOrigin())),0.),3.);
-    vec3 col=base*illumination+vec3(.13,.38,.53)*rim*(.16+.84*smoothstep(-.35,.48,daylight));
+    float illumination=.027+1.27*smoothstep(-.12,.78,daylight);
+    float rim=pow(1.-max(dot(n,normalize(cameraPosition-worldOrigin())),0.),4.);
+    vec3 col=base*illumination+vec3(.12,.52,1.)*rim*(.08+1.72*smoothstep(-.30,.55,daylight));
     gl_FragColor=vec4(col,1.);
     #include <colorspace_fragment>
   }`;
 
 function planet(parent, position, radius) {
   const mat = new T.ShaderMaterial({
-    uniforms:{sun:{value:new T.Vector3(-.33,.71,.56).normalize()},center:{value:new T.Vector3()}},
+    uniforms:{sun:{value:new T.Vector3(-.88,.48,-.22).normalize()},center:{value:new T.Vector3()}},
     vertexShader:'varying vec3 surface; void main(){surface=normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
     fragmentShader:'uniform vec3 center;\n'+planetSurface.replace('worldOrigin()', 'center')
   });
   const p=mesh(parent,new T.SphereGeometry(radius,64,40),mat,...position);
   p.onBeforeRender=()=>p.getWorldPosition(mat.uniforms.center.value);
+  const halo=glow(parent,0x308bff,radius*3.9,.63);
+  halo.position.copy(p.position);
+  halo.material.fog=false;
+  const rings=new T.Group();
+  parent.add(rings);
+  rings.position.copy(p.position);
+  rings.rotation.set(1.24,0,.0);
+  rings.rotateY(.29);
+  for (const [inner,outer,opacity] of [[1.19,1.53,.19],[1.54,1.56,.35],[1.58,1.68,.14],[1.73,1.74,.44]]) {
+    mesh(rings,new T.RingGeometry(radius*inner,radius*outer,160),new T.MeshBasicMaterial({
+      side:T.DoubleSide,color:0xadd9ff,transparent:true,opacity,depthWrite:false,fog:false
+    }));
+  }
   return p;
 }
 
@@ -62,19 +75,18 @@ export function buildSpace(scene) {
   scene.add(sky);
   const rand = seeded(951045);
   const dome=new T.SphereGeometry(720,96,48);
-  const pos=dome.attributes.position, colors=[];
-  const col=new T.Color();
-  for(let i=0;i<pos.count;i++) {
-    const x=pos.getX(i)/720,y=pos.getY(i)/720,z=pos.getZ(i)/720;
-    const wave=.46+.24*Math.sin(x*13.1+z*3.8)+.20*Math.sin(z*12.9+y*9.3);
-    const band=Math.exp(-Math.pow((y+.23*z-.16*Math.sin(x*4.2)) / .24,2));
-    const mist=band*(.38+.62*wave);
-    const warmth=(x*.5+.5)*band*wave;
-    col.setRGB((5+12*mist+8*warmth)/255,(10+18*mist+1.5*warmth)/255,(20+24*mist)/255,T.SRGBColorSpace);
-    colors.push(col.r,col.g,col.b);
+  const clouds = new T.TextureLoader().load('/art/nebula.jpg');
+  clouds.colorSpace = T.SRGBColorSpace;
+  mesh(sky,dome,new T.MeshBasicMaterial({map:clouds,side:T.BackSide,fog:false,depthWrite:false}));
+  const sun = new T.Vector3(-327,145,-309);
+  const disk=glow(sky,0xfff7da,36,1);
+  disk.material.fog=false;
+  disk.position.copy(sun);
+  for (const [size,color,opacity] of [[410,0xff6237,.84],[145,0xffb050,1],[62,0xffefbc,1]]) {
+    const flare=glow(sky,color,size,opacity);
+    flare.position.copy(sun);
+    flare.material.fog=false;
   }
-  dome.setAttribute('color',new T.Float32BufferAttribute(colors,3));
-  mesh(sky,dome,new T.MeshBasicMaterial({vertexColors:true,side:T.BackSide,fog:false,depthWrite:false}));
   const starMap=starTexture();
   for(let layer=0;layer<3;layer++) {
     const coords=[],tints=[],count=[3300,1250,270][layer];
@@ -94,15 +106,15 @@ export function buildSpace(scene) {
     stars.renderOrder=-2;
     sky.add(stars);
   }
-  planet(sky,[374,44,-302],69);
-  const moon=mesh(sky,new T.IcosahedronGeometry(10.5,2),finish(0xa8a194),-292,59,253);
+  planet(sky,[302,115,-358],131);
+  const moon=mesh(sky,new T.IcosahedronGeometry(49,3),finish(0xa8a194),-198,75,347);
   moon.rotation.z=.3;
   // Detached debris gives the two crossings a visible drop, with no collider implied above the lanes.
   const debris=new T.Group();scene.add(debris);
   for(let i=0;i<95;i++) {
     const a=rand()*Math.PI*2, r=20+rand()*82;
     const x=Math.cos(a)*r, z=Math.sin(a)*(r+14);
-    const y=-13-rand()*26+(r>54 ? rand()*21 : 0);
+    const y=-13-rand()*26+(r>54 ? rand()*45 : 0);
     const s=(.3+rand()*rand()*3.4)*(r>58?1.32:1);
     const chunk=mesh(debris,new T.IcosahedronGeometry(1),finish([0x626b67,0x475658,0x666759][i%3]),x,y,z);
     chunk.rotation.set(rand()*5,rand()*5,rand()*5);

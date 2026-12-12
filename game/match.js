@@ -1,9 +1,9 @@
-import { stands, pads, perchY, floorY, walls } from '../shared/arena.js';
-import { bodyHeight, radius, fireWeapon, stepProjectiles } from './combat.js';
+import { move, dodges } from '../shared/movement.js';
+import { stands, floorY } from '../shared/arena.js';
+import { fireWeapon, stepProjectiles } from './combat.js';
 import { botInput } from './bots.js';
 
 const names = ['Rook', 'Vega', 'Kite', 'Flint', 'Mica', 'Nova', 'Lark', 'Onyx'];
-const dodges = {forward: [1, 0], back: [-1, 0], left: [0, -1], right: [0, 1]};
 const limit = (n, low, high) => Math.max(low, Math.min(high, n));
 const number = (n, fallback) => typeof n === 'number' && Number.isFinite(n) ? n : fallback;
 const homeFlag = team => ({team, state: 'home', carrier: null, ...stands[team], returnAt: 0});
@@ -12,70 +12,13 @@ const idle = p => ({forward: 0, strafe: 0, yaw: p.yaw, pitch: 0, weapon: p.weapo
 function spawn(p, now) {
   const slot = p.id % 4, sign = p.team === 0 ? 1 : -1;
   Object.assign(p, {
-    x: sign * [-4.5, 3.9, -1.7, 5.7][slot], y: 0, z: sign * [34.8, 35.5, 33.7, 34][slot],
+    x: sign * [-8.9, 8.9, -2.6, 3.2][slot], y: 0, z: sign * [34.8, 35.5, 33.7, 34][slot],
     yaw: p.team === 0 ? 0 : Math.PI, pitch: 0, hp: 100, alive: true, respawn: 0, weapon: 2,
-    vx: 0, vy: 0, vz: 0, grounded: true, airJump: true, dodgeUntil: 0, nextDodge: 0, padReady: 0,
+    vx: 0, vy: 0, vz: 0, grounded: true, airJump: true, airDash: true, ack: 0, graceUntil: 0, dodgeUntil: 0, nextDodge: 0, padReady: 0,
     readyToFire: now + 0.15, thinkAt: now + (p.id % 4) * 0.035, targetId: null, reactAt: now,
     side: (p.id + p.team) % 2 === 0 ? -1 : 1, role: p.bot ? 'attack' : 'human',
   });
   p.control = idle(p);
-}
-
-function blocked(x, y, z) {
-  return walls.some(w => y + bodyHeight > w.y0 + 0.001 && y < w.y1 - 0.001 &&
-    x > w.x0 - radius && x < w.x1 + radius && z > w.z0 - radius && z < w.z1 + radius);
-}
-
-function move(p, control, now, dt) {
-  const {yaw, pitch, weapon} = control;
-  Object.assign(p, {yaw, pitch, weapon});
-  const sin = Math.sin(yaw), cos = Math.cos(yaw);
-  if (control.jump) {
-    if (p.grounded || p.airJump) {
-      if (!p.grounded) p.airJump = false;
-      p.vy = 8.8;
-      p.grounded = false;
-    }
-    control.jump = false;
-  }
-  if (control.dodge && p.grounded && p.nextDodge <= now) {
-    const [forward, strafe] = dodges[control.dodge];
-    p.vx = 22 * (-forward * sin + strafe * cos);
-    p.vz = 22 * (-forward * cos - strafe * sin);
-    p.dodgeUntil = now + 0.21;
-    p.nextDodge = now + 0.94;
-  }
-  control.dodge = null;
-  if (now >= p.dodgeUntil) {
-    const scale = 8.4 / Math.max(1, Math.hypot(control.forward, control.strafe));
-    const tx = scale * (-control.forward * sin + control.strafe * cos);
-    const tz = scale * (-control.forward * cos - control.strafe * sin);
-    const response = Math.min(1, (p.grounded ? 20 : 7) * dt);
-    p.vx += (tx - p.vx) * response;
-    p.vz += (tz - p.vz) * response;
-  }
-  const x = p.x + p.vx * dt;
-  if (!blocked(x, p.y, p.z)) p.x = x;
-  else p.vx = 0;
-  const z = p.z + p.vz * dt;
-  if (!blocked(p.x, p.y, z)) p.z = z;
-  else p.vz = 0;
-  const floor = floorY(p.x, p.z, p.y);
-  p.vy -= 23 * dt;
-  const y = p.y + p.vy * dt;
-  if (p.y >= floor - 0.28 && (y <= floor || p.grounded && floor >= p.y - 0.28)) {
-    p.y = floor; p.vy = 0; p.grounded = true; p.airJump = true;
-  } else if (p.vy > 0 && blocked(p.x, y, p.z)) {
-    p.vy = 0; p.grounded = false;
-  } else {
-    p.y = y; p.grounded = false;
-  }
-  if (p.grounded && p.padReady <= now && pads.some(pad =>
-    Math.abs(p.y - pad.y) < 0.5 && Math.hypot(p.x - pad.x, p.z - pad.z) < 1.25)) {
-    p.y = perchY;
-    p.vy = 0;
-    p.padReady = now + 0.8;
-  }
 }
 
 const touches = (p, flag) => Math.hypot(p.x - flag.x, p.z - flag.z) <= 1.55 &&
@@ -140,12 +83,13 @@ export class Match {
     const p = this.players[id];
     if (!p || p.bot || !p.alive || this.phase !== 'playing' || !input || typeof input !== 'object') return;
     const old = p.control;
+    if (Number.isSafeInteger(input.seq)) p.ack = input.seq;
     p.control = {
       forward: limit(number(input.forward, 0), -1, 1), strafe: limit(number(input.strafe, 0), -1, 1),
       yaw: number(input.yaw, old.yaw) % (2 * Math.PI), pitch: limit(number(input.pitch, old.pitch), -1.55, 1.55),
       weapon: [1, 2, 3].includes(input.weapon) ? input.weapon : old.weapon,
       fire: input.fire === true, alt: input.alt === true, jump: old.jump || input.jump === true,
-      dodge: old.dodge || (typeof input.dodge === 'string' && Object.hasOwn(dodges, input.dodge) ? input.dodge : null),
+      dodge: old.dodge || (typeof input.dodge === 'string' && (input.dodge === 'dash' || Object.hasOwn(dodges, input.dodge)) ? input.dodge : null),
     };
   }
 
@@ -159,14 +103,23 @@ export class Match {
 
   damage(p, attacker, amount) {
     if (!p.alive) return;
-    p.hp = Math.max(0, p.hp - Math.ceil(amount));
+    const dealt = Math.min(p.hp, Math.ceil(amount));
+    if (dealt <= 0) return;
+    p.hp -= dealt;
+    if (attacker) {
+      this.effects.push({id: this.nextId++, kind: 'impact', owner: attacker.id, victim: p.id,
+        team: p.team, amount: dealt, lethal: !p.hp, x: p.x, y: p.y + 1.1, z: p.z, until: this.time + .3});
+    }
     if (p.hp > 0) return;
     this.drop(p);
     p.alive = false;
     p.deaths++;
     p.respawn = 3;
     p.control = idle(p);
-    if (attacker && attacker.id !== p.id) attacker.kills++;
+    if (attacker && attacker.id !== p.id) {
+      attacker.kills++;
+      if (attacker.alive) attacker.hp = Math.min(100, attacker.hp + 25);
+    }
   }
 
   updateFlags() {
@@ -222,14 +175,16 @@ export class Match {
         p.thinkAt = this.time + 0.12 + this.random() * 0.08;
       }
       move(p, p.control, this.time, dt);
+      p.control.jump = false;
+      p.control.dodge = null;
       if (p.y < -11) this.damage(p, null, 10000);
     }
     // Rotate priority when two pilots fire lethal hits on the same simulation tick.
     this.firstShooter = (this.firstShooter + 1) % this.players.length;
     for (let i = 0; i < this.players.length; i++) {
       const p = this.players[(this.firstShooter + i) % this.players.length];
-      if (!p.alive || !p.control.fire && !(p.control.alt && p.weapon === 2)) continue;
-      fireWeapon(this, p, p.control.alt && p.weapon === 2);
+      const alternate = p.control.alt && p.weapon !== 1;
+      if (p.alive && (p.control.fire || alternate)) fireWeapon(this, p, alternate);
     }
     stepProjectiles(this, dt);
     this.updateFlags();
@@ -245,8 +200,13 @@ export class Match {
     return {
       time: this.time, round: this.round, phase: this.phase, remaining: this.remaining,
       winner: this.winner, score: [...this.score], finalStandings: this.finalStandings,
-      players: this.players.map(({id, name, team, bot, x, y, z, yaw, pitch, weapon, hp, alive, respawn, captures, kills, deaths, role}) =>
-        ({id, name, team, bot, x, y, z, yaw, pitch, weapon, hp, alive, respawn, captures, kills, deaths, role})),
+      players: this.players.map(p => ({
+        id: p.id, name: p.name, team: p.team, bot: p.bot, role: p.role,
+        x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, weapon: p.weapon,
+        hp: p.hp, alive: p.alive, respawn: p.respawn, captures: p.captures, kills: p.kills, deaths: p.deaths,
+        vx: p.vx, vy: p.vy, vz: p.vz, grounded: p.grounded, airJump: p.airJump, airDash: p.airDash,
+        graceUntil: p.graceUntil, dodgeUntil: p.dodgeUntil, nextDodge: p.nextDodge, padReady: p.padReady, ack: p.ack,
+      })),
       flags: this.flags.map(({returnAt, ...flag}) => flag),
       projectiles: this.projectiles.map(({dir, expires, ...q}) => q),
       effects: this.effects.filter(e => e.until > this.time).map(({until, ...effect}) => effect),

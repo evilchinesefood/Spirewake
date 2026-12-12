@@ -10,9 +10,10 @@ import { Match } from './game/match.js';
 const root = dirname(fileURLToPath(import.meta.url));
 const publicDir = resolve(root, 'public');
 const vendorDir = resolve(root, 'node_modules/three/build');
-const mime = {'.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml'};
+const mime = {'.jpg': 'image/jpeg', '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml'};
 
 function publicFile(pathname) {
+  if (pathname === '/shared/movement.js') return resolve(root, 'shared/movement.js');
   if (pathname === '/shared/arena.js') return resolve(root, 'shared/arena.js');
   if (pathname === '/vendor/three.module.js') return resolve(vendorDir, 'three.module.js');
   if (pathname === '/vendor/three.core.js') return resolve(vendorDir, 'three.core.js');
@@ -32,6 +33,7 @@ export function createGameServer({host = '127.0.0.1'} = {}) {
   const previewHost = CODESPACE_NAME && GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN
     ? `${CODESPACE_NAME}-${process.env.PORT || 4178}.${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN}`
     : null;
+  const allowedPreview = process.env.GAME_PREVIEW_ORIGIN || (previewHost && 'https://' + previewHost);
   const rooms = new Map();
   const sockets = new WebSocketServer({noServer: true, maxPayload: 2048, perMessageDeflate: false});
   const server = http.createServer(async (request, response) => {
@@ -65,7 +67,7 @@ export function createGameServer({host = '127.0.0.1'} = {}) {
     try {
       url = new URL(request.url, 'http://localhost');
       if (url.pathname !== '/socket' ||
-          (request.headers.origin && !(previewHost && request.headers.origin === `https://${previewHost}`) &&
+          (request.headers.origin && request.headers.origin !== allowedPreview &&
             new URL(request.headers.origin).host !== request.headers.host)) {
         socket.destroy();
         return;
