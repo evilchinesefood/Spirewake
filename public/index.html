@@ -37,7 +37,7 @@
     <div class="intro">
       <div class="eyebrow"><span class="dash" aria-hidden="true"></span>4v4 <span class="slash">/</span> Capture the flag</div>
       <h1 aria-label="Twin Spire CTF"><span>Twin</span><span>Spire <small>CTF</small></span></h1>
-      <p class="deck">Steal the enemy flag and bring it home.<br>First team to three captures wins.</p>
+      <p class="deck">Steal the enemy flag and bring it home.<br>Three captures to win. Sudden death if tied at 3:00.</p>
       <form id="join-form">
         <div class="name-box"><label for="callsign">Player name</label><input id="callsign" type="text" maxlength="20" value="Pilot" placeholder="Pilot" autocomplete="off" spellcheck="false" enterkeyhint="go"></div>
         <button class="primary" id="play" type="submit" disabled><span>Play</span><svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></button>
@@ -48,16 +48,18 @@
 
   <footer id="menu-footer">
     <div class="room-info"><span class="room-dot" aria-hidden="true"></span><span class="room-tag">Room</span><strong id="room-code"></strong><span class="rule"></span><button type="button" id="invite"><svg class="icon" aria-hidden="true"><use href="#link"/></svg><span>Copy invite</span></button></div>
+    <a class="credits" href="/credits.html" target="_blank" rel="noopener">Audio credits</a>
     <span class="footer-hint">Desktop <span class="slash">/</span> Keyboard &amp; mouse</span>
   </footer>
 
   <section id="hud" aria-label="Match status" hidden>
     <div class="hud-score" aria-label="Team captures and flags">
       <div class="team-score red"><div><b>Red</b><span id="red-flag">Home</span></div><strong id="red-score">0</strong></div>
-      <div class="goal"><svg class="icon" aria-hidden="true"><use href="#flag"/></svg><span>To 3</span></div>
+      <div class="goal"><b id="clock">3:00</b><span>To 3</span></div>
       <div class="team-score blue"><strong id="blue-score">0</strong><div><b>Blue</b><span id="blue-flag">Home</span></div></div>
     </div>
     <div id="objective"></div>
+    <div id="count" aria-hidden="true"></div>
     <div id="scope" hidden aria-hidden="true"></div>
     <div id="crosshair" aria-hidden="true"><i></i></div>
     <div id="fps"></div>
@@ -72,6 +74,7 @@
     <div id="loadout"><div class="hud-label">RMB &nbsp; / &nbsp; <span id="alternate"></span></div><strong id="weapon-name">Shock rifle</strong><div class="weapon-slots" aria-label="Weapon slots"><span data-slot="1">1</span><span data-slot="2">2</span><span data-slot="3">3</span></div></div>
   </section>
 
+  <div id="callout" role="status" aria-live="polite"></div>
   <section id="respawn-panel" hidden aria-live="polite"><p class="eyebrow">Eliminated</p><h2>Respawning</h2><p id="respawn-time"></p></section>
 
   <section id="pause" class="menu-panel" hidden aria-label="Mouse released">

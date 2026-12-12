@@ -6,6 +6,7 @@ import { Predictor } from '../public/prediction.js';
 test('camera predicts a jump once and reconciles with the same server tick', () => {
   const match = new Match(42);
   const id = match.join('Player');
+  match.step(3);
   const before = match.snapshot().players[id];
   const predictor = new Predictor();
   predictor.sync(before, 0, true);
@@ -28,6 +29,7 @@ test('camera predicts a jump once and reconciles with the same server tick', () 
 test('prediction stops during a packet stall and forgets unconfirmed movement on respawn', () => {
   const match = new Match(42);
   const id = match.join('Player');
+  match.step(3);
   const body = match.snapshot().players[id];
   const predictor = new Predictor();
   predictor.sync(body, 0, true);

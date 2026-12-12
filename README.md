@@ -12,7 +12,7 @@ For a separate cloud workspace, check out this repository, use Node 22 or newer,
 
 Double-click **Play.command** to play on this Mac. Keep its Terminal window open while playing. The game also starts with `npm start`; open [Twin Spire CTF on this Mac](http://127.0.0.1:4178/).
 
-Click Play to create a private 4v4 match. To join the same room in another browser window, use the room link. Bots fill the empty slots. Carry the enemy flag to your stand while your flag is home. First to three captures wins. The next round starts ten seconds later.
+Click Play to create a private 4v4 match. To join the same room in another browser window, use the room link. Bots fill the empty slots. Carry the enemy flag to your stand while your flag is home. The round begins after a three-second countdown. Win with three captures or by leading when the three-minute clock runs out. A tied game goes to sudden death, with the next capture deciding the match. The next round starts ten seconds later.
 
 [Arena overview](screenshots/arena.jpg) · [Air dash](screenshots/dash.jpg) · [Shock impact](screenshots/match.jpg) · [Triple salvo](screenshots/salvo.jpg)
 
@@ -69,4 +69,16 @@ High uses Three.js with a static shadow map, environment reflections, particle t
 
 To run a repeatable live benchmark, start the server, install Playwright with `npm install --no-save --package-lock=false playwright`, then run `node tools/benchmark.cjs`. Set `CHROMIUM` to your Chromium executable if it differs from `/usr/bin/chromium`. Use `WIDTH` for viewport width, `ORIGIN` for the match URL and `REPORT` for an optional JSON report. The tool drives real movement and fire inputs in an uncapped browser with seven bots. It reports complete one-second intervals and frame times after a warm-up.
 
-The sound bank uses [CC0 samples](CREDITS.md). The mixed MP3 and baked artwork ship with the game. To rebuild them, see `tools/soundbank.py` and `tools/nebula.mjs`. Run `node tools/bake.cjs` with Playwright and the local server running to regenerate the Fast assets from the Three.js models.
+The baked artwork ships with the game. See `tools/nebula.mjs` for the sky. Run `node tools/bake.cjs` with Playwright and the local server running to regenerate the Fast assets from the Three.js models.
+
+### Foundry audio
+
+Turn on sound in the lobby before joining. The announcer calls the countdown, first blood, flag changes, lead changes, clock warnings at 60, 30 and 10 seconds, sudden death and the result. Flag and score lines reflect your team. The server also awards personal calls.
+
+- A lethal Shock Rifle beam or Sniper Rifle hit through the head earns a headshot call. Damage is unchanged.
+- Chain eliminations within three seconds of each other for double through penta kill, then annihilation.
+- Earn a spree every five eliminations in a single life. The calls progress from killing spree to rampage, dominating and unstoppable.
+
+Each voice line plays to completion. The announcer prioritizes round transitions and time warnings, then medals and flag reports. Equal priorities keep their original order. Combat sounds dip about 5 dB during speech, with an additional 4 dB cut around 2.25 kHz.
+
+The game ships with both mixed banks and a cue sheet. See [the complete audio credits](CREDITS.md) for all 35 effects, 31 voice lines, license terms, original recordings, hashes and rebuild instructions. Retain attribution when sharing the game. The assembled announcer bank is licensed under CC BY-SA 4.0.

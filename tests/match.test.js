@@ -9,6 +9,7 @@ const stateOf = (m, id) => m.snapshot().players.find(p => p.id === id);
 function fullRoom(armed = true) {
   const m = new Match(42);
   for (let i = 0; i < 8; i++) m.join('Pilot ' + i);
+  m.step(3); // Opening countdown.
   m.step(0.2);
   // Isolated combat scenarios start after the weapon collection phase.
   if (armed) for (const p of m.players) p.inventory=[1,2,3];

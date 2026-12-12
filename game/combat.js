@@ -38,14 +38,17 @@ function trace(match, origin, dir, range, team, canCombo) {
 }
 
 function effect(match, kind, owner, start, end = start, solid = false) {
-  match.effects.push({id: match.nextId++, kind, owner: owner.id, team: owner.team,
+  const fx = {id: match.nextId++, kind, owner: owner.id, team: owner.team,
     x: start.x, y: start.y, z: start.z, solid, ex: end.x, ey: end.y, ez: end.z,
-    until: match.time + (kind === 'blast' || kind === 'combo' ? 0.42 : 0.16)});
+    until: match.time + (kind === 'blast' || kind === 'combo' ? 0.42 : 0.16)};
+  match.effects.push(fx);
+  return fx;
 }
 
 function explode(match, owner, center, kind, direct) {
   const spec = shotKinds[kind];
-  effect(match, kind === 'combo' ? 'combo' : 'blast', owner, center);
+  const burst = effect(match, kind === 'combo' ? 'combo' : 'blast', owner, center);
+  if (kind === 'orb') burst.orb = true;
   for (const p of match.players) {
     if (!p.alive || (p.team === owner.team && p.id !== owner.id)) continue;
     const middle = {x: p.x, y: p.y + 0.9, z: p.z};
@@ -75,7 +78,13 @@ export function fireWeapon(match, p, alt) {
       match.projectiles.splice(match.projectiles.indexOf(shot.orb), 1);
       explode(match, p, shot.orb, 'combo', null);
     } else if (shot.hit) {
-      match.damage(shot.hit, p, isShock ? 36 : 72);
+      // Only direct, lethal precision hits earn a call. Preserve weapon damage.
+      const target = shot.hit;
+      const head = rayBox(start, dir, 135, {
+        x0: target.x-.23, x1: target.x+.23, z0: target.z-.23, z1: target.z+.23,
+        y0: target.y+1.51, y1: target.y+bodyHeight,
+      });
+      match.damage(target, p, isShock ? 36 : 72, Number.isFinite(head));
     }
     p.readyToFire = match.time + (isShock ? 0.27 : 0.82);
     return;

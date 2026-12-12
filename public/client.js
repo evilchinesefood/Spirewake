@@ -1,8 +1,10 @@
 import { Predictor } from './prediction.js';
 import { dashCooldown, runSpeed, hookTarget } from '../shared/movement.js';
-import { setSound, sound, wakeSound, thrust } from './audio.js';
+import { CallFeed } from './announcer.js';
+import { announce, setSound, sound, wakeSound, thrust } from './audio.js';
 
 const predictor = new Predictor();
+const feed = new CallFeed();
 const $ = (id) => document.getElementById(id);
 const canvas = $('world');
 const weaponNames = ['', 'Sniper rifle', 'Shock rifle', 'Rocket launcher'];
@@ -45,7 +47,7 @@ $('audio-toggle').addEventListener('click', () => {
   savePreference('twin-spire-sound', audible ? 'on' : 'off');
   updateSound();
   wakeSound();
-  if (audible) sound('flag', .55);
+  if (audible) sound('switch', .55);
 });
 
 let inviteOrigin = location.origin;
@@ -111,7 +113,7 @@ const locked = () => document.pointerLockElement === canvas;
 const controlling = () => locked() && state?.phase === 'playing' && self?.alive;
 
 function sendInput() {
-  if (socket?.readyState !== WebSocket.OPEN || !self?.alive || state?.phase !== 'playing') return;
+  if (socket?.readyState !== WebSocket.OPEN || !self?.alive || state?.phase !== 'playing' || state.countdown) return;
   const active = controlling();
   const now = performance.now();
   const input = {
@@ -171,6 +173,7 @@ window.addEventListener('blur', () => {
 $('resume').addEventListener('click', () => { wakeSound(); requestMouse(); });
 
 function showLobby(message = '') {
+  announce([], true);
   const previousSocket = socket;
   socket = null;
   clearTimeout(connectTimer);
@@ -251,6 +254,7 @@ function selectWeapon(number) {
     return;
   }
   if (number !== view.weapon) {
+    sound('switch', .42);
     pulseUntil.fire = 0;
     pulseUntil.alt = 0;
   }
@@ -362,6 +366,13 @@ function receiveState(next) {
   if (!self) return;
   clearTimeout(connectTimer);
   const freshRound = !previous || previous.round !== state.round;
+  announce(feed.read(state, self, !previous), freshRound);
+  const seconds = Math.max(0, Math.ceil(state.clock - 1e-8));
+  const clock = $('clock');
+  const digits = state.overtime ? 'OT' : Math.floor(seconds/60) + ':' + String(seconds%60).padStart(2,'0');
+  if (clock.textContent !== digits) clock.textContent = digits;
+  clock.classList.toggle('urgent', seconds <= 30);
+  $('count').textContent = state.countdown ? Math.ceil(state.countdown) : '';
   const spawned = freshRound || (!oldSelf?.alive && self.alive);
   predictor.sync(self, performance.now(), spawned || !self.alive);
   if (spawned) {
@@ -383,7 +394,7 @@ function receiveState(next) {
       sound('eliminated');
     } else if (self.hp < oldSelf.hp && self.alive) {
       damageUntil = performance.now() + 230;
-      sound('hit');
+      sound(oldSelf.hp-self.hp >= 45 ? 'hurt' : 'hit');
     }
     if (self.nextDodge > oldSelf.nextDodge) {
       dashUntil = performance.now() + 245;
@@ -401,7 +412,7 @@ function receiveState(next) {
       }
     }
     for (const item of state.pickups) {
-      if (item.available && !previous.pickups[item.id].available) playAction(item, 'spawn', self, false);
+      if (item.available && !previous.pickups[item.id].available) playAction(item, 'resupply', self, false);
     }
     if (!oldSelf.grounded && self.grounded && oldSelf.vy < -4) sound('land', .6);
     for (const flag of state.flags) {
@@ -421,6 +432,7 @@ function receiveState(next) {
         }
         playAction(fx,fx.item === 'health' ? 'health' : 'weapon',self,false);
       } else if (fx.kind === 'impact') {
+        if (fx.victim !== id) playAction({...fx, owner:fx.victim}, fx.lethal ? 'eliminated' : 'hurtOther', self, false);
         if (fx.owner === id && fx.victim !== id) {
           hitUntil = performance.now() + (fx.lethal ? 350 : 180);
           $('hit-marker').classList.toggle('lethal', fx.lethal);
@@ -429,7 +441,7 @@ function receiveState(next) {
           else sound('confirm');
         }
       } else {
-        playAction(fx, fx.kind, self, fx.kind !== 'blast' && fx.kind !== 'combo');
+        playAction(fx, fx.orb ? 'orbBlast' : fx.kind, self, fx.kind !== 'blast' && fx.kind !== 'combo');
         if ((fx.kind==='beam' || fx.kind==='sniper') && fx.solid) {
           playAction({x:fx.ex,y:fx.ey,z:fx.ez},fx.kind==='beam'?'arc':'ricochet',self,false);
         }

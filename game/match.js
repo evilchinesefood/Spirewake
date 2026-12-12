@@ -3,6 +3,11 @@ import { stands, floorY, supplies } from '../shared/arena.js';
 import { fireWeapon, stepProjectiles } from './combat.js';
 import { botInput } from './bots.js';
 
+const roundSeconds = 180;
+const warnings = [[60,'minute'],[30,'thirty'],[10,'ten']];
+const chains = [null, null, 'doubleKill', 'tripleKill', 'quadKill', 'pentaKill', 'annihilation'];
+const sprees = ['spree', 'rampage', 'dominating', 'unstoppable'];
+
 const names = ['Rook', 'Vega', 'Kite', 'Flint', 'Mica', 'Nova', 'Lark', 'Onyx'];
 const limit = (n, low, high) => Math.max(low, Math.min(high, n));
 const number = (n, fallback) => typeof n === 'number' && Number.isFinite(n) ? n : fallback;
@@ -17,6 +22,7 @@ function spawn(p, now) {
     vx: 0, vy: 0, vz: 0, grounded: true, airJump: true, airDash: true, ack: 0, graceUntil: 0, dodgeUntil: 0, nextDodge: 0, padReady: 0,
     fuel: 1, exhausted: false, jet: false, hook: null, hookReady: 0, hookUntil: 0, hookHeld: false,
     wallReady: 0, jumpAt: 0, inventory: [2],
+    lastFrag: -Infinity, chain: 0, spree: 0,
     readyToFire: now + 0.15, thinkAt: now + (p.id % 4) * 0.035, targetId: null, reactAt: now,
     side: (p.id + p.team) % 2 === 0 ? -1 : 1, role: p.bot ? 'attack' : 'human',
   });
@@ -33,6 +39,7 @@ export class Match {
     this.round = 0;
     this.nextId = 1;
     this.firstShooter = 0;
+    this.callId = 0;
     this.players = names.map((name, id) => ({id, name, team: id < 4 ? 0 : 1, bot: true}));
     this.startRound();
   }
@@ -49,6 +56,12 @@ export class Match {
     this.finalStandings = null;
     this.remaining = 0;
     this.score = [0, 0];
+    this.clock = roundSeconds;
+    this.countdown = 3;
+    this.overtime = false;
+    this.firstBlood = false;
+    this.calls = [];
+    this.announce('three');
     this.flags = [homeFlag(0), homeFlag(1)];
     this.pickups = supplies.map((item,id)=>({...item,id,readyAt:0}));
     this.projectiles = [];
@@ -84,7 +97,7 @@ export class Match {
 
   input(id, input) {
     const p = this.players[id];
-    if (!p || p.bot || !p.alive || this.phase !== 'playing' || !input || typeof input !== 'object') return;
+    if (!p || p.bot || !p.alive || this.countdown || this.phase !== 'playing' || !input || typeof input !== 'object') return;
     const old = p.control;
     if (Number.isSafeInteger(input.seq)) p.ack = input.seq;
     p.control = {
@@ -97,15 +110,47 @@ export class Match {
     };
   }
 
+  // A short history keeps even same-tick flag transitions intact across snapshots.
+  announce(kind, scope = {}) {
+    this.calls.push({id: ++this.callId, at: this.time, kind, ...scope});
+  }
+
+  finish(team) {
+    this.phase = 'results';
+    this.remaining = 10;
+    this.winner = team;
+    this.announce('result', {team});
+    this.finalStandings = this.players.map(({id, name, team, bot, captures, kills, deaths}) =>
+      ({id, name, team, bot, captures, kills, deaths}));
+  }
+
+  frag(attacker, headshot) {
+    if (!this.firstBlood) {
+      this.firstBlood = true;
+      this.announce('blood');
+    }
+    const owner = {player: attacker.id};
+    if (headshot) this.announce('headshot', owner);
+    if (!attacker.alive) return;
+    attacker.chain = this.time - attacker.lastFrag <= 3 + 1e-8 ? attacker.chain + 1 : 1;
+    attacker.lastFrag = this.time;
+    attacker.spree++;
+    if (attacker.chain >= 2) this.announce(chains[Math.min(6, attacker.chain)], owner);
+    if (attacker.spree % 5 === 0) this.announce(sprees[Math.min(3, attacker.spree / 5 - 1)], owner);
+  }
+
   drop(p) {
     const flag = this.flags.find(f => f.carrier === p.id);
     if (!flag) return;
+    this.announce('Dropped', {flag: flag.team});
     const floor = floorY(p.x, p.z, p.y);
-    if (!Number.isFinite(floor) || p.y < floor - 0.3) Object.assign(flag, homeFlag(flag.team));
-    else Object.assign(flag, {state: 'dropped', carrier: null, x: p.x, y: floor, z: p.z, returnAt: this.time + 15});
+    if (!Number.isFinite(floor) || p.y < floor - 0.3) {
+      Object.assign(flag, homeFlag(flag.team));
+      this.announce('Returned', {flag: flag.team});
+    } else Object.assign(flag, {state: 'dropped', carrier: null, x: p.x, y: floor, z: p.z, returnAt: this.time + 15});
   }
 
-  damage(p, attacker, amount) {
+  damage(p, attacker, amount, headshot = false) {
     if (!p.alive) return;
     const dealt = Math.min(p.hp, Math.ceil(amount));
     if (dealt <= 0) return;
@@ -122,6 +167,7 @@ export class Match {
     p.control = idle(p);
     if (attacker && attacker.id !== p.id) {
       attacker.kills++;
+      this.frag(attacker, headshot);
       if (attacker.alive) attacker.hp = Math.min(100, attacker.hp + 25);
     }
   }
@@ -151,10 +197,14 @@ export class Match {
     for (const flag of this.flags) {
       if (flag.state === 'dropped' && (flag.returnAt <= this.time || living.some(p => p.team === flag.team && touches(p, flag)))) {
         Object.assign(flag, homeFlag(flag.team));
+        this.announce('Returned', {flag: flag.team});
       }
       if (flag.state !== 'carried') {
         const thief = living.find(p => p.team !== flag.team && touches(p, flag));
-        if (thief) Object.assign(flag, {state: 'carried', carrier: thief.id, returnAt: 0});
+        if (thief) {
+          Object.assign(flag, {state: 'carried', carrier: thief.id, returnAt: 0});
+          this.announce('Taken', {flag: flag.team});
+        }
       }
       if (flag.state === 'carried') {
         const p = this.players[flag.carrier];
@@ -168,22 +218,30 @@ export class Match {
       Object.assign(flag, homeFlag(flag.team));
       p.captures++;
       this.score[p.team]++;
-      if (this.score[p.team] === 3) {
-        this.phase = 'results';
-        this.remaining = 10;
-        this.winner = p.team;
-        this.finalStandings = this.players.map(({id, name, team, bot, captures, kills, deaths}) =>
-          ({id, name, team, bot, captures, kills, deaths}));
+      this.announce('Captured', {flag: flag.team});
+      if (this.score[p.team] === 3 || this.overtime) {
+        this.finish(p.team);
         return;
       }
+      if (this.score[p.team] === this.score[flag.team]+1) this.announce('leadChange', {team:p.team});
     }
   }
 
   tick(dt) {
     this.time += dt;
+    this.calls = this.calls.filter(call => this.time - call.at < 3);
     if (this.phase === 'results') {
       this.remaining -= dt;
       if (this.remaining < 1e-7) this.startRound();
+      return;
+    }
+    if (this.countdown > 0) {
+      const was = Math.ceil(this.countdown);
+      this.countdown = Math.max(0, this.countdown - dt);
+      if (Math.abs(this.countdown - Math.round(this.countdown)) < 1e-8)
+        this.countdown = Math.round(this.countdown);
+      if (Math.ceil(this.countdown) !== was)
+        this.announce(['start','one','two'][Math.ceil(this.countdown)]);
       return;
     }
     this.effects = this.effects.filter(e => e.until > this.time);
@@ -213,6 +271,20 @@ export class Match {
     }
     stepProjectiles(this, dt);
     this.updateFlags();
+    if (this.phase !== 'playing' || this.overtime) return;
+    const was = this.clock;
+    this.clock = Math.max(0, this.clock - dt);
+    for (const [seconds,kind] of warnings) {
+      if (was > seconds + 1e-8 && this.clock <= seconds + 1e-8) this.announce(kind);
+    }
+    if (this.clock < 1e-8) {
+      this.clock = 0;
+      if (this.score[0] !== this.score[1]) this.finish(this.score[0] > this.score[1] ? 0 : 1);
+      else {
+        this.overtime = true;
+        this.announce('overtime');
+      }
+    }
   }
 
   step(dt) {
@@ -224,6 +296,7 @@ export class Match {
   snapshot() {
     return {
       time: this.time, round: this.round, phase: this.phase, remaining: this.remaining,
+      calls: [...this.calls], clock: this.clock, countdown: this.countdown, overtime: this.overtime,
       winner: this.winner, score: [...this.score], finalStandings: this.finalStandings,
       players: this.players.map(p => ({
         id: p.id, name: p.name, team: p.team, bot: p.bot, role: p.role,
