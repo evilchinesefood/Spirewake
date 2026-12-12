@@ -1,3 +1,5 @@
+import {skyrail} from './art/skyrail.js';
+import {postProcess} from './art/post.js';
 import * as T from 'three';
 import {stands, floorY} from '../shared/arena.js';
 import {buildArena} from './art/arena.js';
@@ -13,10 +15,10 @@ const shadow = new T.CircleGeometry(1,14);
 const shadowMat = new T.MeshBasicMaterial({color:0x161c22,transparent:true,opacity:.40,depthWrite:false});
 const up = new T.Vector3(0,1,0);
 const target = new T.Vector3();
-const isShot=e=>!['impact','combo','blast'].includes(e.kind);
+const isShot=e=>!['pickup','impact','combo','blast'].includes(e.kind);
 const damp = (rate, dt) => 1-Math.exp(-rate*dt);
 
-function lights(scene, hands=false) {
+export function lights(scene, hands=false) {
   scene.add(new T.HemisphereLight(0xb2ccff,0x625486,hands ? 1.65 : 1.12));
   const sun=new T.DirectionalLight(0xffcca1,hands ? 3.3 : 3.9);
   sun.position.set(-69,46,-50);
@@ -130,7 +132,8 @@ export function createWorld(canvas) {
   renderer.outputColorSpace=T.SRGBColorSpace;
   // Bound fill cost on high-DPI screens. Scale only the 3D buffer so the HUD
   // and aim point stay at native resolution, even on integrated graphics.
-  let resolution=1, sampleTime=0, frames=0;
+  const native = new URLSearchParams(location.search).get('quality') === 'native';
+  let resolution=1, sampleTime=0, frames=0, overBudget=false;
   renderer.autoClear=false;
   renderer.setClearColor(0x0b1422);
   const scene=new T.Scene();
@@ -140,16 +143,25 @@ export function createWorld(canvas) {
   lights(scene);
   const arena=new T.Group();
   buildArena(arena);
+  const post=postProcess(renderer);
+  const rail=skyrail(arena,scene);
   arena.traverse(o=>{
     if (o.isMesh && o.material.isMeshStandardMaterial) o.castShadow=o.receiveShadow=true;
   });
   scene.add(arena);
   const sky=buildSpace(scene);
+  // The same equirectangular nebula provides roughness-filtered image-based lighting.
+  const environment=sky.children[0].material.map.clone();
+  environment.mapping=T.EquirectangularReflectionMapping;
+  environment.needsUpdate=true;
+  scene.environment=environment;
+  scene.environmentIntensity=.68;
 
   const camera=new T.PerspectiveCamera(75,1,.08,950);
   camera.rotation.order='YXZ';
   const handScene=new T.Scene(), handCam=new T.PerspectiveCamera(57,1,.02,3);
   lights(handScene,true);
+  handScene.environment=environment;
   const held=new T.Group();
   handScene.add(held);
   held.scale.setScalar(.55);
@@ -169,17 +181,18 @@ export function createWorld(canvas) {
     scene.add(flag.pole);
     return flag;
   });
-  const soldiers=new Map(), shots=new Map(), effects=new Map();
+  const soldiers=new Map(), shots=new Map(), effects=new Map(), pickups=new Set();
   let elapsed=0, phase=0, lastW=0, lastH=0, wasPlaying=false, lastRound=null;
   let currentGun=2, switchOffset=0, walking=0;
 
   function resize(dt) {
-    if (dt>0 && !document.hidden) {
+    if (!native && dt>0 && !document.hidden) {
       frames++;
       sampleTime+=dt;
       if (sampleTime>=1.5) {
         const fps=frames/sampleTime;
-        const next=fps<40 ? Math.max(.6,resolution-.2) : fps>57 ? Math.min(1,resolution+.1) : resolution;
+        overBudget=resolution<=.5 && fps<59.5;
+        const next=fps<59.5 ? Math.max(.5,resolution-.125) : fps>65 ? Math.min(1,resolution+.0625) : resolution;
         if(next!==resolution)lastW=0;
         resolution=next;
         frames=sampleTime=0;
@@ -312,12 +325,18 @@ export function createWorld(canvas) {
     for(const e of state.effects) {
       if(['salvo','orb','rocket'].includes(e.kind))continue;
       reported.add(e.id);
-      if(effects.has(e.id))continue;
+      if(effects.has(e.id)||pickups.has(e.id))continue;
+      rail.event(e);
+      if(e.kind==='pickup'){
+        pickups.add(e.id);
+        continue;
+      }
       const victim=soldiers.get(e.victim);
       if(victim)victim.flinch=1;
       const effect=createEffect(e);
       effects.set(e.id,effect);scene.add(effect.group);
     }
+    for(const id of pickups)if(!reported.has(id))pickups.delete(id);
     for(const [id,fx] of effects) {
       const t=Math.min(1,fx.age/fx.ttl);
       if(t===1){
@@ -357,14 +376,14 @@ export function createWorld(canvas) {
       for(const model of soldiers.values())model.group.visible=false;
       for(const shot of shots.values())discard(shot.group);
       for(const fx of effects.values())discard(fx.group);
-      shots.clear();effects.clear();
+      shots.clear();effects.clear();pickups.clear();
     }
   }
 
   function draw(state,localId,view={},dt=1/60) {
+    resize(dt);
     dt=Math.max(0,Math.min(dt,.10));
     elapsed+=dt;
-    resize(dt);
     const me=state?.players.find(p=>p.id===localId);
     let drawHands=false;
     if(!me){preview(dt);burst.intensity=0;}
@@ -422,12 +441,19 @@ export function createWorld(canvas) {
     camera.updateProjectionMatrix();
     sky.position.copy(camera.position);
     flags.forEach((f,i)=>waveFlag(f,elapsed+i));
+    rail.draw(state,view,camera,me,elapsed,dt);
+    post.begin();
     renderer.clear();
     renderer.render(scene,camera);
     if(drawHands) {
       renderer.clearDepth();
       renderer.render(handScene,handCam);
     }
+    post.end();
   }
-  return {draw};
+  return {
+    draw,
+    get overBudget(){return overBudget;},
+    dispose(){renderer.dispose();renderer.forceContextLoss();}
+  };
 }

@@ -1,5 +1,5 @@
-import { stands, laneX, groundY, walls } from '../shared/arena.js';
-import { eyeHeight, visible } from './combat.js';
+import { stands, laneX, groundY, walls, visible } from '../shared/arena.js';
+import { eyeHeight } from './combat.js';
 import { radius } from '../shared/movement.js';
 
 const planar = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -140,7 +140,7 @@ export function botInput(match, p) {
   let pitch = 0, fire = false, alt = false, weapon = p.weapon;
   if (q) {
     const range = planar(p, q);
-    weapon = range > 28 ? 1 : range < 13 && p.id % 2 === 0 ? 3 : 2;
+    weapon = range > 28 && p.inventory.includes(1) ? 1 : range < 17 && p.inventory.includes(3) ? 3 : 2;
     const jitter = (p.role === 'retrieve' ? 0.048 : 0.077) + 0.55 / Math.max(6, range);
     const lead = weapon === 3 ? range / 38 : 0;
     const tx = q.x + q.vx * lead * 0.72 - p.x;

@@ -1,11 +1,11 @@
 import {plating} from './plating.js';
 import * as T from 'three';
-import { stands, pads, walls, terrainStrips, groundY, laneX, perchY } from '../../shared/arena.js';
+import { stands, pads, baseWalls, terrainStrips, groundY, laneX, perchY } from '../../shared/arena.js';
 import { box, shell, cyl, mesh, strut, teamColors, seeded, batch, glow, finish } from './mesh.js';
 
 const basalt = 0x354260, deep = 0x1b243b, skin = 0x687997, bone = 0xbcc5cb, copper = 0xc17542, black = 0x111525;
 
-function asteroid(parent) {
+export function asteroid(parent) {
   const rand = seeded(30197);
   const rock = new T.BufferGeometry(), xyz = [], rgb = [];
   function tri(a,b,c,base,luminance) {
@@ -81,7 +81,7 @@ function asteroid(parent) {
   mesh(parent,rock,mat);
 }
 
-function route(parent) {
+export function route(parent) {
   const path = new T.Group();
   parent.add(path);
   for (const [index, strip] of terrainStrips.entries()) {
@@ -216,12 +216,12 @@ function emblem(parent, x, y, z, size, team, color) {
   }
 }
 
-function tower(parent, team) {
+export function tower(parent, team) {
   const sign = team===0 ? 1 : -1, tc=teamColors[team];
   const grp = new T.Group();
   grp.rotation.y = team===0 ? 0 : Math.PI;
   parent.add(grp);
-  for (const w of walls.filter(w => (w.z0+w.z1)*sign>0)) {
+  for (const w of baseWalls.filter(w => (w.z0+w.z1)*sign>0)) {
     const z=Math.abs((w.z0+w.z1)/2);
     const x=(w.x0+w.x1)/2;
     box(grp,x,(w.y0+w.y1)/2,z,w.x1-w.x0,w.y1-w.y0,w.z1-w.z0,

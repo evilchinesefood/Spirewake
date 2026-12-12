@@ -10,7 +10,7 @@ import { Match } from './game/match.js';
 const root = dirname(fileURLToPath(import.meta.url));
 const publicDir = resolve(root, 'public');
 const vendorDir = resolve(root, 'node_modules/three/build');
-const mime = {'.jpg': 'image/jpeg', '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml'};
+const mime = {'.mp3': 'audio/mpeg', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml'};
 
 function publicFile(pathname) {
   if (pathname === '/shared/movement.js') return resolve(root, 'shared/movement.js');

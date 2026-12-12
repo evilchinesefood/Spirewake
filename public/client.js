@@ -1,6 +1,6 @@
 import { Predictor } from './prediction.js';
-import { dashCooldown, runSpeed } from '../shared/movement.js';
-import { setSound, sound, wakeSound } from './audio.js';
+import { dashCooldown, runSpeed, hookTarget } from '../shared/movement.js';
+import { setSound, sound, wakeSound, thrust } from './audio.js';
 
 const predictor = new Predictor();
 const $ = (id) => document.getElementById(id);
@@ -94,6 +94,13 @@ let dodge = null;
 let tabHeld = false;
 let fireUntil = 0;
 let hitUntil = 0;
+let stepDistance = 0, stride = 0, moveUntil = 0, pickupUntil = 0;
+let fpsTime = 0, frames = 0;
+function movementCue(label, kind) {
+  $('move-event').textContent = label;
+  moveUntil = performance.now() + 530;
+  sound(kind,.76);
+}
 let dashUntil = 0;
 let damageUntil = 0;
 let noticeUntil = 0;
@@ -114,6 +121,7 @@ function sendInput() {
     yaw: view.yaw, pitch: view.pitch, weapon: view.weapon,
     fire: active && (buttons.fire || now < pulseUntil.fire),
     alt: active && (buttons.alt || now < pulseUntil.alt),
+    jet: active && keys.has('KeyE'), grapple: active && keys.has('KeyQ'),
     jump: active && jump, dodge: active ? dodge : null,
   };
   predictor.record(input, now);
@@ -124,6 +132,7 @@ function sendInput() {
 setInterval(() => { if (controlling()) sendInput(); }, 1000 / 30);
 
 function clearControls() {
+  thrust(false);
   keys.clear();
   lastTap.clear();
   buttons = { fire: false, alt: false };
@@ -237,6 +246,10 @@ function showWeapon() {
 }
 
 function selectWeapon(number) {
+  if (!self.inventory.includes(number)) {
+    showNotice('Find the ' + weaponNames[number]);
+    return;
+  }
   if (number !== view.weapon) {
     pulseUntil.fire = 0;
     pulseUntil.alt = 0;
@@ -257,7 +270,10 @@ document.addEventListener('keydown', event => {
     return;
   }
   if (!controlling()) return;
-  if (movement[event.code]) {
+  if (event.code === 'KeyE' || event.code === 'KeyQ') {
+    event.preventDefault();
+    if (!event.repeat) { keys.add(event.code); sendInput(); }
+  } else if (movement[event.code]) {
     event.preventDefault();
     if (event.repeat || keys.has(event.code)) return;
     const now = performance.now();
@@ -314,7 +330,9 @@ document.addEventListener('wheel', event => {
   const now = performance.now();
   if (now - lastWheelAt < 130) return;
   lastWheelAt = now;
-  selectWeapon(1 + (view.weapon - 1 + (event.deltaY > 0 ? 1 : 2)) % 3);
+  const slots = [...self.inventory].sort();
+  const index = slots.indexOf(view.weapon) + (event.deltaY > 0 ? 1 : -1);
+  selectWeapon(slots[(index + slots.length) % slots.length]);
 }, { passive: false });
 
 function showNotice(text, kind) {
@@ -347,6 +365,7 @@ function receiveState(next) {
   const spawned = freshRound || (!oldSelf?.alive && self.alive);
   predictor.sync(self, performance.now(), spawned || !self.alive);
   if (spawned) {
+    if(freshRound) frames=fpsTime=0;
     dashUntil = hitUntil = damageUntil = 0;
     $('damage').style.opacity = '0';
     view.yaw = self.yaw;
@@ -354,7 +373,9 @@ function receiveState(next) {
     view.weapon = self.weapon;
     fireUntil = 0;
     clearControls();
-    if (freshRound) showNotice('You are on ' + teamNames[self.team] + ' team', 'join');
+    moveUntil = pickupUntil = stepDistance = 0;
+    if (freshRound) showNotice('You are on ' + teamNames[self.team] + ' team', 'spawn');
+    else sound('spawn');
   }
   if (oldSelf && !freshRound) {
     if (oldSelf.alive && !self.alive) {
@@ -366,9 +387,22 @@ function receiveState(next) {
     }
     if (self.nextDodge > oldSelf.nextDodge) {
       dashUntil = performance.now() + 245;
-      sound('dash');
+      movementCue('Dash','dash');
     }
-    if (self.vy > 7 && self.vy > oldSelf.vy + 2) sound('jump', .55);
+    if (self.jumpAt > oldSelf.jumpAt) movementCue(self.airJump?'Jump':'Double jump',self.airJump?'jump':'double');
+    if (self.wallReady > oldSelf.wallReady) movementCue('Wall bounce','bounce');
+    if (self.hookReady > oldSelf.hookReady) movementCue('Grapple','hook');
+    if (self.jet && !oldSelf.jet) movementCue('Jetpack');
+    if (self.alive && oldSelf.alive && self.grounded && oldSelf.grounded) {
+      stepDistance += Math.hypot(self.x-oldSelf.x,self.z-oldSelf.z);
+      if (stepDistance>3.15) {
+        sound('step'+(stride++%4),.32);
+        stepDistance=0;
+      }
+    }
+    for (const item of state.pickups) {
+      if (item.available && !previous.pickups[item.id].available) playAction(item, 'spawn', self, false);
+    }
     if (!oldSelf.grounded && self.grounded && oldSelf.vy < -4) sound('land', .6);
     for (const flag of state.flags) {
       const oldFlag = previous.flags.find(other => other.team === flag.team);
@@ -380,7 +414,13 @@ function receiveState(next) {
     state.score.forEach((score, team) => { if (score > previous.score[team]) showNotice(teamNames[team] + ' team captured', 'score'); });
     const knownEffects = new Set(previous.effects.map(fx => fx.id));
     for (const fx of state.effects) if (!knownEffects.has(fx.id)) {
-      if (fx.kind === 'impact') {
+      if (fx.kind === 'pickup') {
+        if (fx.owner === id) {
+          $('pickup-event').textContent = fx.item === 'health' ? '+' + fx.gain + ' Health' : fx.item === 'rocket' ? 'Rocket Launcher acquired' : 'Sniper Rifle acquired';
+          pickupUntil = performance.now()+1300;
+        }
+        playAction(fx,fx.item === 'health' ? 'health' : 'weapon',self,false);
+      } else if (fx.kind === 'impact') {
         if (fx.owner === id && fx.victim !== id) {
           hitUntil = performance.now() + (fx.lethal ? 350 : 180);
           $('hit-marker').classList.toggle('lethal', fx.lethal);
@@ -390,10 +430,17 @@ function receiveState(next) {
         }
       } else {
         playAction(fx, fx.kind, self, fx.kind !== 'blast' && fx.kind !== 'combo');
+        if ((fx.kind==='beam' || fx.kind==='sniper') && fx.solid) {
+          playAction({x:fx.ex,y:fx.ey,z:fx.ez},fx.kind==='beam'?'arc':'ricochet',self,false);
+        }
       }
     }
   }
   if (state.phase === 'results' && previous?.phase !== 'results') clearControls();
+  thrust(self.jet && self.alive && state.phase==='playing' && locked());
+  for (const slot of document.querySelectorAll('[data-slot]')) {
+    slot.classList.toggle('locked',!self.inventory.includes(Number(slot.dataset.slot)));
+  }
   $('red-score').textContent = state.score[0];
   $('blue-score').textContent = state.score[1];
   for (const flag of state.flags) $(flag.team ? 'blue-flag' : 'red-flag').textContent = { home: 'Home', dropped: 'Dropped', carried: 'Taken' }[flag.state];
@@ -464,7 +511,7 @@ function updatePanels() {
 
 let lastFrame = performance.now();
 function draw(now) {
-  const dt = Math.min(.075, Math.max(0, (now - lastFrame) / 1000));
+  const dt = Math.max(0, (now - lastFrame) / 1000);
   lastFrame = now;
   view.moving = Boolean(controlling() && keys.size);
   view.firing = Boolean(controlling() && now < fireUntil);
@@ -476,6 +523,19 @@ function draw(now) {
   view.reduceMotion = motionPreference.matches;
   view.body = controlling() ? predictor.predict(self, state.time, now) : self;
   if (self) {
+    if (!fpsTime) fpsTime=now;
+    else frames++;
+    if (now-fpsTime>=1000) {
+      $('fps').textContent=Math.round(frames*1000/(now-fpsTime))+' FPS';
+      frames=0; fpsTime=now;
+    }
+    const body=view.body;
+    const ready=body.hookReady<=state.time;
+    $('hook').classList.toggle('ready',ready);
+    $('hook').classList.toggle('target',ready && Boolean(hookTarget(body,view.yaw,view.pitch)));
+    $('fuel').style.transform='scaleX('+body.fuel+')';
+    $('move-event').hidden=now>=moveUntil;
+    $('pickup-event').hidden=now>=pickupUntil;
     const speed = Math.hypot(view.body.vx, view.body.vz);
     const velocity = String(Math.round(speed));
     if ($('velocity').textContent !== velocity) $('velocity').textContent = velocity;
@@ -483,20 +543,60 @@ function draw(now) {
     $('dash-fill').style.transform = 'scaleX(' + charge + ')';
     $('mobility').classList.toggle('ready', charge === 1 && self.airDash);
     $('mobility').classList.toggle('boost', speed > runSpeed + .5);
-    const status = now < dashUntil ? 'Dashing' : !self.grounded ? (self.airJump ? 'Airborne' : 'Double jump') : 'Dash';
+    const status = body.hook?'Grapple':body.jet?'Jetpack':now < dashUntil ? 'Dashing' : !self.grounded ? (self.airJump ? 'Airborne' : 'Double jump') : 'Dash';
     if ($('dash-state').textContent !== status) $('dash-state').textContent = status;
     $('rush').style.opacity = motionPreference.matches ? 0 : Math.max(0, (dashUntil - now) / 245);
     $('hit-marker').hidden = now >= hitUntil;
     $('crosshair').classList.toggle('fired', view.firing);
   }
   world.draw(state, id, view, !state && motionPreference.matches ? 0 : dt);
+  if (world.overBudget && automatic) switchToFast();
   requestAnimationFrame(draw);
+}
+
+let automatic = !url.searchParams.has('quality');
+// Keep the pointer-lock target and WebSocket alive during an automatic switch.
+async function switchToFast() {
+  automatic=false;
+  const layer=document.createElement('canvas');
+  layer.id='fast-layer';
+  layer.setAttribute('aria-hidden','true');
+  try {
+    const {createWorld}=await import('./fast.js');
+    const fallback=await createWorld(layer);
+    canvas.after(layer);
+    fallback.draw(state,id,view,0);
+    world.dispose();
+    world=fallback;
+    $('quality').textContent='Graphics · Fast';
+  } catch(error) {
+    layer.remove();
+    console.warn('Unable to switch graphics mode',error);
+  }
+}
+
+function softwareOnly() {
+  const probe=document.createElement('canvas').getContext('webgl2');
+  if (!probe) return true;
+  const info=probe.getExtension('WEBGL_debug_renderer_info');
+  const name=info?probe.getParameter(info.UNMASKED_RENDERER_WEBGL):probe.getParameter(probe.RENDERER);
+  probe.getExtension('WEBGL_lose_context')?.loseContext();
+  return /swiftshader|llvmpipe|software|softpipe/i.test(name);
 }
 
 async function startDisplay() {
   try {
-    const { createWorld } = await import('./world.js');
-    world = createWorld(canvas);
+    const quality=url.searchParams.get('quality');
+    const fast=quality==='fast'||(!['high','native'].includes(quality)&&softwareOnly());
+    const {createWorld}=fast?await import('./fast.js'):await import('./world.js');
+    world=await createWorld(canvas);
+    const button=$('quality');
+    button.textContent=fast?'Graphics · Fast':'Graphics · High';
+    button.hidden=false;
+    button.onclick=()=>{
+      url.searchParams.set('quality',world.dispose?'fast':'high');
+      location.assign(url);
+    };
     world.draw(null, null, view, 0);
     $('play').disabled = false;
     requestAnimationFrame(draw);
@@ -505,7 +605,7 @@ async function startDisplay() {
     displayFailed = true;
     $('play').disabled = false;
     $('play').querySelector('span').textContent = 'Retry';
-    $('lobby-feedback').textContent = 'The arena display could not start. Enable WebGL in a desktop browser, then retry.';
+    $('lobby-feedback').textContent = 'The arena display could not start. Try Fast graphics or reload the game.';
   }
 }
 startDisplay();

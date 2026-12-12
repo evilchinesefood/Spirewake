@@ -21,7 +21,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--amber); out
 button { -webkit-tap-highlight-color: transparent; }
 button, a { touch-action: manipulation; }
 .icon { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; flex: none; }
-#world, #veil, #hud, #scores { position: fixed; inset: 0; width: 100%; height: 100%; }
+#world, #fast-layer, #veil, #hud, #scores { position: fixed; inset: 0; width: 100%; height: 100%; }
 #world { display: block; outline: none; }
 #veil { pointer-events: none; background: linear-gradient(90deg, rgba(10,9,17,.9) 0%, rgba(13,12,20,.76) 18%, rgba(13,12,20,.42) 37%, transparent 64%), linear-gradient(0deg, rgba(9,8,16,.68) 0%, transparent 22%, transparent 76%, rgba(9,8,16,.34) 100%); }
 #menu-bar, #menu-footer { position: fixed; z-index: 3; left: var(--edge); right: var(--edge); display: flex; justify-content: space-between; align-items: center; gap: 16px; }
@@ -191,3 +191,22 @@ noscript { position: fixed; bottom: 15%; left: var(--edge); color: var(--amber);
   #vitals { min-width:98px; }
 }
 #mobility { background:radial-gradient(ellipse closest-side,#060d18d4, transparent 150%); text-shadow:0 1px 3px #000,0 0 5px #000; }
+
+#fps, #gear, #move-event, #pickup-event {
+  position: absolute; color: #e8fafc; text-transform: uppercase;
+  text-shadow: 0 1px 3px #000; font: 700 11px var(--mono); letter-spacing: .1em;
+}
+#fps { top: 3vh; right: 3vw; color: #abfdee; }
+#gear { display: flex; left: 3vw; top: 3vh; gap: 6px; }
+#gear span { background: #071322d6; padding: 7px 10px; transform: skewX(-7deg); }
+#gear #hook { color: #9398a1; border-bottom: 3px solid currentColor; }
+#gear #hook.ready { color: #ffbb48; }
+#gear #hook.target { color: #16141b; background: #ffce6b; text-shadow:none; }
+#fuel { display: block; background: #62feec; position:absolute; left:0; right:0; bottom:0; height:3px; transform-origin:left; }
+#move-event, #pickup-event { left:50%; transform:translateX(-50%) skew(-7deg); padding:5px 11px; background:#021120c9; }
+#move-event { bottom:18%; color:#8ffafc; }
+#pickup-event { top:63%; color:#ffcf6f; }
+.weapon-slots span.locked { opacity:.48; text-decoration:line-through; }
+@media(max-width:800px) { #gear {top: 19vh; flex-direction:column; font-size:9px} }
+
+#fast-layer { pointer-events:none; }

@@ -6,10 +6,12 @@ import { stands, pads, perchY, groundY } from '../shared/arena.js';
 const tick = 1 / 30;
 const stateOf = (m, id) => m.snapshot().players.find(p => p.id === id);
 
-function fullRoom() {
+function fullRoom(armed = true) {
   const m = new Match(42);
   for (let i = 0; i < 8; i++) m.join('Pilot ' + i);
   m.step(0.2);
+  // Isolated combat scenarios start after the weapon collection phase.
+  if (armed) for (const p of m.players) p.inventory=[1,2,3];
   return m;
 }
 
@@ -343,4 +345,117 @@ test('simultaneous jump and dash survive another input before the next server ti
   const next = stateOf(m, 0);
   assert.ok(next.y > 1 && next.airJump);
   assert.equal(next.nextDodge, player.nextDodge);
+});
+
+test('ownership is server-side, respawning clears both pickups, all timers are exactly 15 seconds', () => {
+  const m=fullRoom(false);
+  const pilot=m.players[0];
+  for (const p of m.snapshot().players) {
+    assert.equal(p.weapon,2);
+    assert.deepEqual(p.inventory,[2]);
+  }
+  m.input(0,{weapon:3,fire:true});
+  m.step(tick);
+  assert.equal(pilot.weapon,2);
+  assert.equal(m.snapshot().effects.find(e=>e.owner===0).kind,'beam');
+  m.input(0,{weapon:1});
+  m.step(tick);
+  assert.equal(pilot.weapon,2);
+
+  const items=['rocket','sniper','health'].map(kind=>m.pickups.find(p=>p.kind===kind));
+  pilot.hp=39;
+  items.forEach((item,i)=>place(m,i,item.x,item.z,item.y));
+  m.players[2].hp=71;
+  m.step(tick);
+  assert.deepEqual(pilot.inventory,[2,3]);
+  assert.deepEqual(m.players[1].inventory,[2,1]);
+  assert.equal(m.players[2].hp,100);
+  const collected=m.time;
+  for(const item of items){
+    assert.equal(item.readyAt,collected+15);
+    assert.equal(m.snapshot().pickups[item.id].available,false);
+  }
+  m.input(0,{weapon:3});
+  m.input(1,{weapon:1});
+  m.step(tick);
+  assert.equal(pilot.weapon,3);
+  assert.equal(m.players[1].weapon,1);
+  for(const p of m.players.slice(0,2))m.damage(p,null,100);
+  m.step(3.1);
+  for(const p of m.players.slice(0,2)) {
+    assert.deepEqual(p.inventory,[2]);
+    assert.equal(p.weapon,2);
+  }
+  m.step(collected+14.99-m.time);
+  for(const item of items)assert.equal(m.snapshot().pickups[item.id].available,false);
+  m.step(.01);
+  for(const item of items)assert.equal(m.snapshot().pickups[item.id].available,true);
+});
+
+test('health pads ignore full players, heal 40 and cannot heal the next player during cooldown',()=>{
+  const m=fullRoom(false);
+  const h=m.pickups.find(p=>p.kind==='health');
+  for(const id of [0,1])place(m,id,h.x,h.z,h.y);
+  m.step(tick);
+  assert.equal(h.readyAt,0);
+  m.players[0].hp=m.players[1].hp=23;
+  m.step(tick);
+  assert.equal(m.players[0].hp,63);
+  assert.equal(m.players[1].hp,23);
+});
+
+test('a held grapple lifts a player onto a sniper ledge and releasing it early preserves speed',()=>{
+  for(const cancel of [true,false]){
+    const m=fullRoom(false),p=m.players[0];
+    place(m,0,-2,23,5);
+    p.grounded=false;
+    m.input(0,{yaw:Math.atan2(10,8),pitch:.36,grapple:true});
+    m.step(.10);
+    assert.equal(p.hook?.x,-12);
+    assert.equal(p.hook?.z,15);
+    assert.ok(p.vy>0&&p.vx<-10);
+    if(cancel){
+      m.input(0,{grapple:false});m.step(tick);
+      assert.equal(p.hook,null);
+      assert.ok(p.vx<-10);
+    }else{
+      m.step(1.2);
+      assert.equal(p.hook,null);
+      assert.equal(p.y,8.2);
+      assert.ok(p.grounded&&p.inventory.includes(1));
+    }
+  }
+});
+
+test('jetpack takes off uphill, runs dry and refuels on landing',()=>{
+  const m=fullRoom(false),p=m.players[0];
+  place(m,0,-8,12);
+  m.input(0,{jet:true,forward:1,yaw:0});
+  m.step(.25);
+  assert.ok(p.jet&&!p.grounded&&p.y>3);
+  m.input(0,{jet:true});
+  m.step(1);
+  assert.equal(p.fuel,0);
+  assert.equal(p.jet,false);
+  for(let i=0;i<160&&!p.grounded;i++)m.step(1/60);
+  m.step(.22);
+  assert.ok(p.grounded && !p.jet && p.fuel>.1);
+  m.input(0,{});
+  m.step(4);
+  assert.ok(p.grounded);
+  assert.equal(p.fuel,1);
+});
+
+test('wall bounce refreshes the air jump and running off a platform clears the lip',()=>{
+  const m=fullRoom(false),p=m.players[0];
+  place(m,0,-10.82,25,2);
+  p.grounded=p.airJump=false;
+  m.input(0,{jump:true});m.step(tick);
+  assert.ok(p.vx>14&&p.vy>10&&p.airJump&&p.wallReady>m.time);
+  const runner=m.players[1];
+  place(m,1,-12,15,8.2);
+  m.input(1,{yaw:0,strafe:1});
+  for(let i=0;i<51;i++)m.step(1/60);
+  assert.ok(runner.x>-1&&runner.vx>13);
+  assert.equal(runner.y,6.1);
 });

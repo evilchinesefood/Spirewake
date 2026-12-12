@@ -3,7 +3,7 @@
 ## Work from a browser
 
 1. [Create a private GitHub Codespace on main](https://codespaces.new/evilchinesefood/Unreal-Quake-2026?ref=main). Sign in with an account that can access this repository. The container installs Node 22 and runs `npm ci`.
-2. In the browser terminal, run `npm start`. Open **Ports**, then open **4178** in a new browser tab. Keep the port private. Use a desktop browser with WebGL and a keyboard and mouse to play.
+2. In the browser terminal, run `npm start`. Open **Ports**, then open **4178** in a new browser tab. Keep the port private. Use a desktop browser with a keyboard and mouse to play. Hardware WebGL 2 enables the High graphics mode.
 3. Run `npm test` in a second terminal. Commit and push your changes before deleting the Codespace. Stop the Codespace between sessions to conserve compute time.
 
 For a separate cloud workspace, check out this repository, use Node 22 or newer, run `npm ci`, then `npm test`. The game and its WebSocket server share port 4178.
@@ -15,6 +15,14 @@ Double-click **Play.command** to play on this Mac. Keep its Terminal window open
 Click Play to create a private 4v4 match. To join the same room in another browser window, use the room link. Bots fill the empty slots. Carry the enemy flag to your stand while your flag is home. First to three captures wins. The next round starts ten seconds later.
 
 [Arena overview](screenshots/arena.jpg) · [Air dash](screenshots/dash.jpg) · [Shock impact](screenshots/match.jpg) · [Triple salvo](screenshots/salvo.jpg)
+
+## Skyrail routes and supplies
+
+Every life starts with the Shock Rifle. Look for orange Rocket Launcher pads on the approaches and outside towers. Violet Sniper Rifles sit on the hanging side decks, center bridge and both base roofs. Green crosses restore up to 40 HP. A full player leaves health for a teammate. Every pickup returns 15 seconds after collection and availability is shared across the room.
+
+Try running over the orange pad straight ahead at the left spawn. Aim at the gold ring above the side deck until the Q indicator lights up. Hold Q to clear the lip and land on the sniper pad, or let go early to fly past it. Run inward to reach the health deck, then use short bursts of E to cross the gap to the center bridge. The jetpack refills on the ground.
+
+[Side deck grapple](screenshots/grapple.jpg) · [Central bridge](screenshots/skyrail.jpg) · [Live Fast mode](screenshots/fast.jpg)
 
 ## Playing the bridges
 
@@ -37,7 +45,10 @@ The game follows the system's reduced motion preference for camera roll, dash ef
 | Move and look | WASD and mouse |
 | Double jump | Press Space twice |
 | Ground or air dash | Shift or double-tap a movement key |
-| Select Sniper, Shock, or Rocket | 1, 2, or 3, or scroll |
+| Wall bounce | Press Space while airborne near a wall |
+| Jetpack | Hold E |
+| Grapple | Aim at a gold ring and hold Q |
+| Select an acquired weapon (Sniper, Shock, Rocket) | 1, 2, or 3, or scroll |
 | Fire | Left mouse |
 | Sniper zoom, shock orb, or triple salvo | Right mouse |
 | Detonate a shock orb | Hit it with a shock beam |
@@ -50,4 +61,12 @@ Use Node.js 22 or newer. On a fresh checkout run `npm ci`. Run `npm test` for ma
 
 The client predicts movement between server updates using the same movement code as the server. The server decides hits, scores and flag ownership. For a private reverse proxy that rewrites the Host header, set `GAME_PREVIEW_ORIGIN` to its exact HTTPS origin without a trailing slash.
 
-The arena, equipment, characters and audio are generated in code. The baked nebula ships with the game. The command at the top of `tools/nebula.mjs` regenerates it with Node and FFmpeg.
+## Graphics and audio
+
+The lobby graphics button toggles High and Fast. Both modes scale internal resolution independently of the HUD. Automatic selection starts on Fast for software WebGL or missing WebGL 2. With hardware acceleration it starts on High and can switch to Fast during play if reducing resolution fails to meet the 60 FPS target. Explicit `?quality=high` or `?quality=fast` keeps the selected renderer. For full-resolution captures, `?quality=native` disables adaptive scaling in High mode.
+
+High uses Three.js with a static shadow map, environment reflections, particle trails, light shafts and a bloom pass. Fast rasterizes textured geometry with a depth buffer and uses pre-rendered suit and weapon images, baked light and shadows, and lighter particles and glow. The live FPS meter measures browser animation frames. Performance depends on the browser, hardware and workload.
+
+To run a repeatable live benchmark, start the server, install Playwright with `npm install --no-save --package-lock=false playwright`, then run `node tools/benchmark.cjs`. Set `CHROMIUM` to your Chromium executable if it differs from `/usr/bin/chromium`. Use `WIDTH` for viewport width, `ORIGIN` for the match URL and `REPORT` for an optional JSON report. The tool drives real movement and fire inputs in an uncapped browser with seven bots. It reports complete one-second intervals and frame times after a warm-up.
+
+The sound bank uses [CC0 samples](CREDITS.md). The mixed MP3 and baked artwork ship with the game. To rebuild them, see `tools/soundbank.py` and `tools/nebula.mjs`. Run `node tools/bake.cjs` with Playwright and the local server running to regenerate the Fast assets from the Three.js models.
