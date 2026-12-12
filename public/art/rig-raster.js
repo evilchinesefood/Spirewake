@@ -4,7 +4,7 @@ import {newRig,pose} from './motion.js';
 import {suitMeshes} from './suits.js';
 
 let projected=new Float32Array(6144);
-function part(view,m,mesh){
+function part(view,m,mesh,tint){
   const {eye,s,c,sp,cp,f,cx,cy}=view;
   const {geometry,lit,colors}=mesh;
   const verts=geometry.attributes.position.array,norm=geometry.attributes.normal.array;
@@ -20,7 +20,7 @@ function part(view,m,mesh){
     a[j]=cx+(wx*c-wz*s)*k;
     a[j+1]=cy+(d*sp-wy*cp)*k;
     a[j+2]=k;
-    let light=1,shine=0;
+    let light=1,shine=0,bounce=0;
     if(!lit){
       const u=norm[i],v=norm[i+1],w=norm[i+2];
       const nx=m[0]*u+m[4]*v+m[8]*w;
@@ -28,15 +28,16 @@ function part(view,m,mesh){
       const nz=m[2]*u+m[6]*v+m[10]*w;
       const face=(nx*s+nz*c)*cp-ny*sp;
       const rim=1-Math.min(1,Math.abs(face));
-      const key=Math.max(0,ny*.75+nx*.57+nz*.33);
+      const key=Math.max(0,ny*.74-nx*.58-nz*.33);
       const half=Math.max(0,Math.min(1,(key+face)*.585));
       const spec=half*half*half*half;
-      light=.68+.21*ny+.54*key;
-      shine=35*rim*rim*rim+65*spec*spec*spec;
+      light=.61+.18*ny+.62*key;
+      bounce=.15+.36*key+.36*rim*rim;
+      shine=52*rim*rim*rim+73*spec*spec*spec;
     }
-    a[j+3]=Math.min(255,colors[i]*light+shine*.78);
-    a[j+4]=Math.min(255,colors[i+1]*light+shine);
-    a[j+5]=Math.min(255,colors[i+2]*light+shine*1.22);
+    a[j+3]=Math.min(255,colors[i]*light+shine*.62+tint[0]*bounce);
+    a[j+4]=Math.min(255,colors[i+1]*light+shine*.94+tint[1]*bounce);
+    a[j+5]=Math.min(255,colors[i+2]*light+shine*1.31+tint[2]*bounce);
   }
   triangles(view,geometry.index.array,a);
 }
@@ -78,7 +79,7 @@ export function squad(){
   const rigs=new Map();
   for(let i=0;i<3;i++)for(let team=0;team<2;team++)
     for(let lod=0;lod<=3;lod++)suitMeshes(i,team,lod);
-  function draw(r,state,id,dt){
+  function draw(r,state,id,dt,lighting){
     for(const p of state.players){
       if(p.id===id)continue;
       let pilot=rigs.get(p.id);
@@ -87,6 +88,11 @@ export function squad(){
       }
       pose(pilot,p,state,dt);
       if(!pilot.group.visible)continue;
+      lighting.cast(r,pilot);
+    }
+    for(const p of state.players){
+      const pilot=rigs.get(p.id);
+      if(p.id===id||!pilot.group.visible)continue;
       const pos=pilot.group.position,pt=r.transform(pos.x,pos.y+1,pos.z);
       const {f,cx,cy}=r.view;
       if(pt.z< -1||Math.abs(pt.x)>cx*pt.z/f+1.6||Math.abs(pt.y)>cy*pt.z/f+1.6)continue;
@@ -95,13 +101,16 @@ export function squad(){
       // already shrunk. Retain full detail for a close scope inspection.
       const budget=cy<185&&f<cy*2;
       const lod=k<22?0:k<57?1:k<131||budget?2:3;
+      const tint=lighting.sample({x:pos.x,y:pos.y+1.28,z:pos.z});
+      const inside=Math.abs(pos.z)>37&&Math.abs(pos.x)<8&&pos.y<8;
+      tint[0]+=inside?60:4;tint[1]+=inside?22:6;tint[2]+=inside?4:20;
       for(const mesh of suitMeshes(pilot.style,p.team,lod)){
         let joint=pilot.joints[mesh.joint];
         if(!joint){
           if(mesh.joint!=='gun'+pilot.weapon)continue;
           joint=pilot.joints.gun;
         }
-        part(r.view,joint.matrixWorld.elements,mesh);
+        part(r.view,joint.matrixWorld.elements,mesh,tint);
       }
     }
   }

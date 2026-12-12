@@ -1,11 +1,15 @@
-import {squad,jointScreen} from './art/rig-raster.js';
+import {handLight} from './art/hand-light.js';
+import {ambient} from './art/atmosphere.js';
+import {lightField} from './art/illumination.js';
+import {fastEffects} from './art/fast-fx.js';
+import {squad} from './art/rig-raster.js';
 import {banner} from './art/banner.js';
-import {anchors,floorY} from '../shared/arena.js';
+import {anchors} from '../shared/arena.js';
 import {raster,texture} from './art/raster.js';
 import {course} from './art/course.js';
 
 const colors={rocket:'#ff822c',sniper:'#ae91ff',health:'#4affb8'};
-const team=['#ff5542','#45cbff'],gold='#ffcb61',blue='#6dfaff';
+const team=['#ff5542','#45cbff'],gold='#ffcb61';
 const glows=new Map();
 
 function halo(ctx,x,y,r,color,opacity=1,stretch=1){
@@ -36,42 +40,40 @@ export async function createWorld(canvas){
   // Keep the silhouette and markings sharp even if the world buffer scales down.
   const kit=document.createElement('div');
   kit.className='view-model';
-  const flash=document.createElement('div');
-  kit.append(images.gun1,images.gun2,images.gun3,flash);
   kit.setAttribute('aria-hidden','true');
-  let equipped=0;
+  const shadeGun=handLight(kit,images);
   const sky=names.slice(0,6).map(n=>texture(images[n]).rgba);
   const terrain=course(images),pilots=squad();
   const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
   let r,w,h,elapsed=0,kick=0,firing=false,lastRatio=0;
-  let sampleTime=0, frames=0, renderMs=0, scale=.76, vignette;
+  let sampleTime=0, frames=0, renderMs=0, scale=.64, vignette;
   const bloom=new OffscreenCanvas(1,1);
   const blur=bloom.getContext('2d');
-  const born=new Map(),sparks=[];
+  const lighting=lightField(),effects=fastEffects();
   function line(p,q,color,width){
     if(!p||!q)return;
     ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);
     ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();
   }
-  function scatter(p,color,count,speed){
-    for(let i=0;i<count;i++)sparks.push({x:p.x,y:p.y,z:p.z,vx:(Math.random()-.5)*speed,
-      vy:(Math.random()-.3)*speed,vz:(Math.random()-.5)*speed,life:.13+Math.random()*.28,color});
-  }
-
   function draw(state,id,view,dt){
     const start=performance.now();
     if(!document.hidden && dt>0 && dt<.25){
       sampleTime+=dt;frames++;
-      if(sampleTime>=.48){
+      if(sampleTime>=.46||sampleTime>=.18&&frames<sampleTime*75){
         // A display capped at 60 Hz can still have headroom. Measure time
         // spent drawing independently from the interval between callbacks.
         const fps=frames/sampleTime, cost=renderMs/frames;
-        const down=fps<58.8||cost>9.6||fps>62&&fps<73;
-        const up=cost<6.5&&(fps>116||fps>=59.8&&fps<=61);
-        const next=down?Math.max(.52,scale-(fps<54?.14:.065)):up?Math.min(1,scale+.025):scale;
+        const down=fps<58.8||cost>8.2||fps>62&&fps<84;
+        const up=cost<5.6&&(fps>125||fps>=59.8&&fps<=61);
+        const next=down?Math.max(.48,scale-(fps<68?.18:.065)):up?Math.min(1,scale+.025):scale;
         if(scale!==next)lastRatio=0;
         scale=next;sampleTime=frames=renderMs=0;
       }
+    }
+    // Re-evaluate the budget for a moving camera. Standing still (including
+    // spectating a death) can sustain a larger cached frame than a dash.
+    if(view.moving&&scale>.68&&renderMs>frames*6.5){
+      scale=.68;lastRatio=0;
     }
     dt=Math.min(.08,dt);
     elapsed+=dt;
@@ -96,9 +98,12 @@ export async function createWorld(canvas){
     if(view.firing&&!firing)kick=1;
     firing=view.firing;
     r.begin(eye,yaw,pitch+(motion?kick*.016:0),me?view.zoom?27:dash&&motion?88:78:66);
-    terrain(r,eye);
+    r.terrain(terrain);
 
-    if(state)pilots.draw(r,state,id,dt);
+    if(state){
+      lighting.update(r,state,id,view,scale);
+      pilots.draw(r,state,id,dt,lighting);
+    }
     r.finish();
     if(!kit.isConnected)canvas.after(kit);
     kit.hidden=!me?.alive||view.zoom||state?.phase!=='playing';
@@ -110,12 +115,7 @@ export async function createWorld(canvas){
       ctx.strokeStyle=color;ctx.lineWidth=Math.max(1,rad*.12);ctx.stroke();
     };
     ctx.globalCompositeOperation='lighter';
-    if(Math.abs(eye.z)>22){
-      for(const x of [-5.86,5.86])for(const z of [40,44.5,49]){
-        const p=screen(x,7.03,z*Math.sign(eye.z));
-        if(p)halo(ctx,p.x,p.y,p.k*2.8,'#ffb459',.63,.68);
-      }
-    }
+    ambient(ctx,r,elapsed,scale,halo);
     for(const a of anchors){
       const p=screen(a.x,a.y,a.z);
       if(!p)continue;
@@ -147,7 +147,11 @@ export async function createWorld(canvas){
       }
       halo(ctx,p.x,p.y,k*1.2,color,.43,1.85);
       halo(ctx,p.x,p.y-.15*k,k*.46,color,.29,4.3);
-      if(pad)halo(ctx,pad.x,pad.y,pad.k*1.3,color,.41,.25);
+      if(pad){
+        halo(ctx,pad.x,pad.y,pad.k*1.84,color,.49,.24);
+        halo(ctx,pad.x,pad.y,pad.k*.83,color,.32+.22*Math.sin(elapsed*4+item.id),.94);
+        if(scale>.66)halo(ctx,pad.x,pad.y-pad.k*.55,pad.k*.13,color,.62,6.8);
+      }
       ctx.globalCompositeOperation='source-over';
       const span=k*(1.11+.056*Math.cos(elapsed*2));
       ctx.save();
@@ -161,40 +165,6 @@ export async function createWorld(canvas){
       }
     }
 
-    for(const player of state.players){
-      if(!player.alive)continue;
-      const own=player.id===id,b=own?body:player,pilot=pilots.rigs.get(player.id);
-      if(!own){
-        if(pilot.flash){
-          const tip=jointScreen(screen,pilot.joints.gun,pilot.weapon===1?-.84:-.72);
-          if(tip)halo(ctx,tip.x,tip.y,.47*tip.k,pilot.weapon===2?blue:gold,1-pilot.shotTime/.086);
-        }
-        if(pilot.jet>.1){
-          for(const side of [-1,1]){
-            const nozzle=jointScreen(screen,pilot.joints.chest,pilot.style===0?.30:.23,side*(pilot.style===1?.116:.152),.066);
-            if(nozzle)halo(ctx,nozzle.x,nozzle.y+nozzle.k*.15,nozzle.k*.16,blue,pilot.jet,2.9+.45*Math.sin(53*elapsed));
-          }
-        }
-        const pos=pilot.group.position;
-        const floor=floorY(pos.x,pos.z,pos.y);
-        const foot=Number.isFinite(floor)&&screen(pos.x,floor+.04,pos.z);
-        if(foot){
-          ctx.globalCompositeOperation='source-over';
-          ctx.beginPath();ctx.ellipse(foot.x,foot.y,foot.k*.54,foot.k*.14,0,0,7);
-          ctx.fillStyle='#04051975';ctx.fill();
-          ctx.globalCompositeOperation='lighter';
-        }
-      }
-      if(b.hook){
-        const a=b.hook;
-        const start=own?{x:w*.32,y:h*.82}:jointScreen(screen,pilot.joints.hand0);
-        line(start,screen(a.x,a.y,a.z,true),gold,own?3:2);
-      }
-      if((b.wallReady>state.time+.23||b.jumpAt>state.time-.08)&&Math.random()<dt*35)
-        scatter(b,b.wallReady>state.time?gold:blue,9,9);
-      if((b.jet||b.dodgeUntil>state.time)&&Math.random()<dt*40)
-        scatter({x:b.x,y:b.y+.6,z:b.z},blue,5,6);
-    }
     for(const flag of state.flags){
       const carried=flag.state==='carried';
       if(carried&&flag.carrier===id)continue;
@@ -215,64 +185,13 @@ export async function createWorld(canvas){
       ctx.globalCompositeOperation='lighter';
       halo(ctx,p.x,p.y,.36*k,color);
     }
-    for(const q of state.projectiles){
-      const p=screen(q.x,q.y,q.z),color=q.kind==='orb'?blue:'#ff7721';
-      if(p&&p.z>1)halo(ctx,p.x,p.y,Math.max(3,p.k*1.25),color);
-      if(Math.random()<dt*35)scatter(q,color,4,3);
-    }
-    const muzzle={x:w*.5+h*.155,y:h*.635};
-    for(const e of state.effects){
-      const ray=e.kind==='beam'||e.kind==='sniper';
-      const color=e.kind==='beam'?blue:e.kind==='combo'?'#b873ff':colors[e.item]||gold;
-      const pos=ray?{x:e.ex,y:e.ey,z:e.ez}:e;
-      if(!born.has(e.id)){
-        born.set(e.id,elapsed);
-        if(!ray||e.solid)scatter(pos,color,e.kind==='blast'?70:26,15);
-      }
-      const age=elapsed-born.get(e.id);
-      const p=screen(pos.x,pos.y,pos.z);
-      if(ray){
-        const shooter=pilots.rigs.get(e.owner);
-        const a=e.owner===id?muzzle:jointScreen(screen,shooter.joints.gun,e.kind==='beam'?-.72:-.84);
-        let b=p||(e.owner===id?{x:w/2,y:h/2}:screen(pos.x,pos.y,pos.z,true));
-        // A remote beam may exit the near plane behind the camera.
-        if(a&&!b){
-          const end=r.transform(pos.x,pos.y,pos.z);
-          if(end.z<.065&&a.z>.065){
-            const t=(a.z-.065)/(a.z-end.z),{f,cx,cy}=r.view;
-            b={x:cx+((a.x-cx)*a.z*(1-t)+f*end.x*t)/.065,
-               y:cy+((a.y-cy)*a.z*(1-t)+f*end.y*t)/.065};
-          }
-        }
-        line(a,b,color,2);line(a,b,'#ffffff',.7);
-      }
-      if(p){
-        const radius=e.kind==='blast'||e.kind==='combo'?4:1.2;
-        halo(ctx,p.x,p.y,Math.max(3,p.k*radius*(.6+age*3)),color,Math.max(0,1-age*2.7));
-      }
-    }
-    for(const [key,t] of born)if(elapsed-t>1)born.delete(key);
-    const limit=scale<.7?72:180;
-    if(sparks.length>limit)sparks.splice(0,sparks.length-limit);
-    for(let i=sparks.length-1;i>=0;i--){
-      const q=sparks[i];
-      q.x+=q.vx*dt;q.y+=q.vy*dt;q.z+=q.vz*dt;q.vy-=dt*14;
-      q.life-=dt;
-      if(q.life<=0){sparks[i]=sparks.at(-1);sparks.pop();continue;}
-      const p=screen(q.x,q.y,q.z);
-      if(p){ctx.fillStyle=q.color;ctx.fillRect(p.x,p.y,1,Math.min(4,1+p.k*.08));}
-    }
+    effects(ctx,r,state,id,view,pilots,dt,elapsed,scale,halo);
     ctx.globalCompositeOperation='source-over';
     if(me.alive&&!view.zoom&&state.phase==='playing'){
       const sway=motion&&body.grounded&&view.moving?Math.sin(elapsed*12)*h*.012:0;
-      if(equipped!==view.weapon){
-        equipped=view.weapon;
-        for(let i=1;i<4;i++) images['gun'+i].hidden=equipped!==i;
-        flash.style.color=equipped===2?blue:gold;
-      }
+      shadeGun(view.weapon,kick,eye,yaw,lighting.sample(eye));
       const hit=motion?kick:0;
       kit.style.transform='translate3d('+sway/h*100+'vh,'+(hit*4.4+Math.abs(sway)*100/h)+'vh,0) rotate('+(-hit*1.6)+'deg)';
-      flash.style.opacity=kick;
     }
     // Wide soft light from a downsampled copy. The HUD is composited afterward.
     if(scale>=.68){

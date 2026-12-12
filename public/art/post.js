@@ -1,47 +1,162 @@
 import * as T from 'three';
 
-// A single full-screen pass for the glow of emissive edges and warm highlights.
+// A second, tightly cropped depth map follows the player. Only the cheapest
+// articulated shell on each skeleton is rendered here. The much larger
+// static map for the architecture never has to be regenerated.
+function pilotShadows(renderer) {
+  const size=1024, span=36;
+  const map=new T.WebGLRenderTarget(size,size);
+  map.depthTexture=new T.DepthTexture(size,size);
+  const scene=new T.Scene(), material=new T.MeshDepthMaterial({side:T.DoubleSide,colorWrite:false});
+  const camera=new T.OrthographicCamera(-span/2,span/2,span/2,-span/2,1,110);
+  const aim=new T.Vector3(),dir=new T.Vector3(-.88,1,-.57).normalize();
+  const matrix=new T.Matrix4(),proxies=new Map();
+  function render(eye,soldiers) {
+    eye.getWorldDirection(aim).multiplyScalar(9).add(eye.position);
+    // Snap in light space to stabilize the shadow as the camera moves.
+    camera.position.copy(dir).multiplyScalar(55);
+    camera.lookAt(0,0,0);
+    camera.updateMatrixWorld();
+    aim.applyMatrix4(camera.matrixWorldInverse).multiplyScalar(size/span).round()
+      .multiplyScalar(span/size).applyMatrix4(camera.matrixWorld);
+    camera.position.add(aim);
+    camera.updateMatrixWorld();
+    matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+    for(const model of soldiers.values()){
+      let proxy=proxies.get(model);
+      if(!proxy) {
+        const shell=model.levels[0][0];
+        proxy=new T.SkinnedMesh(shell.geometry,material);
+        proxy.bind(shell.skeleton,new T.Matrix4());
+        proxy.frustumCulled=false;
+        proxies.set(model,proxy);scene.add(proxy);
+      }
+      proxy.visible=model.group.visible && aim.distanceToSquared(model.group.position)<30*30;
+    }
+    renderer.setRenderTarget(map);
+    renderer.clearDepth();
+    renderer.render(scene,camera);
+  }
+  return {render,matrix,depth:map.depthTexture};
+}
+
 export function postProcess(renderer) {
-  const buffer=new T.WebGLRenderTarget(1,1,{type:renderer.extensions.has("EXT_color_buffer_float")?T.HalfFloatType:T.UnsignedByteType});
+  const buffer=new T.WebGLRenderTarget(1,1,{type:renderer.extensions.has('EXT_color_buffer_float')?T.HalfFloatType:T.UnsignedByteType});
+  buffer.depthTexture=new T.DepthTexture(1,1);
+  const shadows=pilotShadows(renderer);
   const scene=new T.Scene(), camera=new T.OrthographicCamera(-1,1,1,-1,0,1);
   const size=new T.Vector2();
+  const uniforms={
+    frame:{value:buffer.texture}, depthMap:{value:buffer.depthTexture},
+    pixel:{value:new T.Vector2()}, viewRay:{value:new T.Vector2()},
+    eye:{value:new T.Matrix4()}, clip:{value:new T.Vector2()},
+    sunMap:{value:shadows.depth}, sunMatrix:{value:shadows.matrix},
+    details:{value:true}, movingShadow:{value:false}
+  };
   const material=new T.ShaderMaterial({
-    depthWrite:false,depthTest:false,
-    uniforms:{frame:{value:buffer.texture}, pixel:{value:new T.Vector2()}},
-    vertexShader:'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}',
-    fragmentShader:`uniform sampler2D frame;
-      uniform vec2 pixel;
+    depthWrite:false,depthTest:false,uniforms,
+    vertexShader:`varying vec2 v;varying vec3 ray;
+      uniform mat4 eye; uniform vec2 viewRay;
+      void main(){
+        v=uv;ray=mat3(eye)*vec3(position.xy*viewRay,-1.);
+        gl_Position=vec4(position.xy,0.,1.);
+      }`,
+    fragmentShader:`uniform sampler2D frame,depthMap,sunMap;
+      uniform vec2 pixel,clip,viewRay;
+      uniform mat4 sunMatrix,eye;
+      uniform bool details,movingShadow;
       varying vec2 v;
+      varying vec3 ray;
       vec3 hot(vec2 p) {
         vec3 x=texture2D(frame,p).rgb;
-        return min(x,vec3(2.))*smoothstep(.66,1.26,max(max(x.r,x.g),x.b));
+        return min(x,vec3(2.5))*smoothstep(.58,1.11,max(max(x.r,x.g),x.b));
+      }
+      float distanceAt(vec2 p) {
+        return clip.x*clip.y/(clip.y+(clip.x-clip.y)*texture2D(depthMap,p).r);
+      }
+      // Opposing samples cancel the slope of a flat ramp. Occlude corners
+      // and floor contacts, avoiding broad dark outlines on silhouettes.
+      float crease(vec2 d,float z) {
+        vec2 h=z-vec2(distanceAt(v+d),distanceAt(v-d));
+        float inside=1.-smoothstep(.32,.86,max(abs(h.x),abs(h.y)));
+        return smoothstep(.025,.21,h.x+h.y)*inside;
+      }
+      float shade(vec3 p) {
+        vec3 u=(sunMatrix*vec4(p,1.)).xyz*.5+.5;
+        float edge=max(abs(u.x-.5),abs(u.y-.5));
+        if(edge>.5)return 0.;
+        vec2 f=fract(u.xy*1024.-.5);
+        vec2 origin=u.xy-f/1024.;
+        vec2 s=vec2(1./1024.,0.);
+        vec4 depths=vec4(texture2D(sunMap,origin).r,texture2D(sunMap,origin+s.xy).r,
+          texture2D(sunMap,origin+s.yx).r,texture2D(sunMap,origin+s.xx).r);
+        vec4 diff=109.*(u.z-depths);
+        vec4 shadow=smoothstep(.054,.12,diff)*(1.-smoothstep(5.,14.,diff));
+        return mix(mix(shadow.x,shadow.y,f.x),mix(shadow.z,shadow.w,f.x),f.y)*(1.-smoothstep(.43,.5,edge));
       }
       void main(){
         vec3 color=texture2D(frame,v).rgb;
+        float z=distanceAt(v);
+        // The first .1 m is reserved for the separately lit hand model.
+        if(z>.1&&z<115.) {
+          vec3 pos=eye[3].xyz+ray*z;
+          vec3 p=abs(pos);
+          vec3 tint=pos.z>0.?vec3(1.,.111,.022):vec3(.024,.38,1.);
+          if(details&&z<42.){
+            float reach=clamp(.05/(z*viewRay.y),pixel.y*2.,.019);
+            vec2 a=vec2(reach*pixel.x/pixel.y,0.),b=vec2(0.,reach);
+            float ao=crease(a,z)+crease(b,z)+crease(1.48*(a+b),z)+crease(1.48*(a-b),z);
+            color*=1.-.109*ao;
+          }
+          if(movingShadow)color*=1.-.58*shade(pos);
+          // Local light leaking from vault ribs and the entrance.
+          if(p.z>32.&&p.z<53.&&p.x<9.&&pos.y<8.3) {
+            float bay=clamp(round((p.z-45.)/4.35),-1.,1.);
+            vec3 q=p-vec3(6.36,5.6,45.+bay*4.35);
+            float light=1./(1.+dot(q,q)*1.4);
+            float pool=1.-smoothstep(.01,2.35,length(q.xz));
+            float roof=1.-smoothstep(5.5,7.1,p.y);
+            color+=vec3(1.,.36,.084)*(.31*light+.075*pool)*roof;
+            color+=tint*.138*exp(-.64*dot(p.xz-vec2(4.1,37.52),p.xz-vec2(4.1,37.52)));
+          }
+          float haze=smoothstep(7.,64.,z)*(.5+.5*(1.-smoothstep(0.,16.,pos.y)));
+          color+=mix(vec3(.023,.052,.104),tint*.075,smoothstep(29.,52.,p.z))*haze;
+        }
         vec3 halo=vec3(0.);
         for(int n=1;n<=3;n++){
-          vec2 d=pixel*float(n*n);
+          if(n==3&&!details)break;
+          vec2 d=pixel*float(n*n)*vec2(1.82,1.38);
           halo+=hot(v+d)+hot(v-d)+hot(v+vec2(d.x,-d.y))+hot(v+vec2(-d.x,d.y));
         }
-        // Resolve dark metal and roll off hot emissives before the output transfer.
-        color+=.034*halo;
+        color+=.029*halo;
+        // Horizontal light streaks at the very brightest filament cores only.
+        if(details){
+          vec2 d=vec2(12.*pixel.x,0.);
+          color+=.021*(hot(v+d)+hot(v-d)+.46*(hot(v+2.3*d)+hot(v-2.3*d)));
+        }
         float lum=dot(color,vec3(.2126,.7152,.0722));
-        color=mix(vec3(lum),color,1.06);
-        color*=mix(vec3(.89,.965,1.075),vec3(1.07,1.025,.945),smoothstep(.025,.4,lum));
-        color=max(color-.0025,0.);
+        color=mix(vec3(lum),color,1.078);
+        color*=mix(vec3(.85,.965,1.1),vec3(1.105,1.02,.922),smoothstep(.03,.39,lum));
+        color=max(color-.002,0.);
         color=color*(1.3*color+.17)/(color*(1.14*color+.45)+.137);
-        color*=1.11-.55*dot(v-.5,v-.5);
-
+        color*=1.11-.57*dot(v-.5,v-.5);
         gl_FragColor=vec4(color,1.);
         #include <colorspace_fragment>
       }`
   });
   scene.add(new T.Mesh(new T.PlaneGeometry(2,2),material));
   return {
-    begin(){
+    begin(eye,soldiers,resolution){
+      uniforms.details.value=resolution>.68;
+      uniforms.movingShadow.value=!!soldiers && resolution>.56;
+      if(uniforms.movingShadow.value)shadows.render(eye,soldiers);
       renderer.getDrawingBufferSize(size);
       buffer.setSize(size.x,size.y);
-      material.uniforms.pixel.value.set(1.5/size.x,1.3/size.y);
+      uniforms.pixel.value.set(1/size.x,1/size.y);
+      uniforms.clip.value.set(eye.near,eye.far);
+      uniforms.eye.value.copy(eye.matrixWorld);
+      const lens=Math.tan(eye.fov*Math.PI/360);
+      uniforms.viewRay.value.set(eye.aspect*lens,lens);
       renderer.setRenderTarget(buffer);
     },
     end(){

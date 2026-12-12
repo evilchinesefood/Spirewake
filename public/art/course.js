@@ -78,18 +78,62 @@ function deckMap(images) {
     ctx.fillStyle='#090b109c';ctx.fillRect(x,z,w,w*.58);
     ctx.fillStyle=i%6?'#94928a8a':'#f5b26382';ctx.fillRect(x,z,w*.89,w*.18);
   }
-  for(const p of supplies) {
-    if(p.y>4)continue;
-    const color=p.kind==='health'?'#39ffb3':'#ff7022';
-    wash(p.x,p.z,2.2,3,color+'8a');
-    wash(p.x,p.z+1,.68,4,color+'58');
+  // Bake the broad light pools, reflected strips and grating shadows once.
+  // All live pickups and combat lights are added separately from match state.
+  for(const end of [-1,1]){
+    ctx.save();ctx.scale(end,end);
+    const team=end===1?'#ff4929':'#26afff';
+    ctx.fillStyle='#02081842';ctx.fillRect(-18,0,36,58);
+    for(const side of [-1,1]){
+      const lane=9*side;
+      wash(lane,9,4,17,'#1632536b');
+      wash(side*6.8,34,3,7,team+'75');
+      wash(side*4.35,37,2,4.5,team+'9c');
+      wash(side*2.6,27,4.7,7,'#86a6c83a');
+      ctx.globalCompositeOperation='screen';
+      for(const z of [40,44.5,49]){
+        wash(side*5.3,z,2.85,3.2,'#ffa3428e');
+        wash(side*5.3,z,.88,2.7,'#ffb0526a');
+      }
+      wash(lane,29,4,6,'#ffb7684c');
+      wash(side*11.1,27,1.3,6,'#ff802067');
+      wash(side*2.4,34,3.2,3.75,'#59c7ff4d');
+      wash(side*7.06,16,.8,11,team+'54');
+      // Short broken glints rather than a continuous mirrored stripe.
+      for(let j=0;j<310;j++){
+        const base=j%3===0?4.3:j%3===1?5.6:10.95;
+        const dz=(random()-.5)*8;
+        const x=base+(random()-.5)*(.25+Math.abs(dz)*.25);
+        ctx.fillStyle=base===4.3?team+'5d':'#ffbe6a52';
+        ctx.fillRect(side*x,(base===4.3?36:base===5.6?45:28)+dz,random()*.19*side,.034);
+      }
+      ctx.globalCompositeOperation='source-over';
+    }
+    // Occlusion from the overhanging roof and the ribs in the crosshead.
+    ctx.fillStyle='#03061574';
+    for(let i=0;i<3;i++)ctx.fillRect(-7.2,39.8+i*4.5,14.4,.39);
+    ctx.transform(1,.27,0,1,.2,0);
+    for(const x of [-9,5.3]){
+      ctx.fillStyle='#0307146b';ctx.fillRect(x,28.3,3.74,1.26);
+      for(let i=0;i<6;i++)ctx.fillRect(x+i*.68,29.5,.19,4.85);
+    }
+    ctx.restore();
   }
   return texture(canvas);
 }
 
 export function course(images){
   const geometry=[];
-  const filtered=im=>texture(im,true);
+  function filtered(im){
+    const c=new OffscreenCanvas(im.width,im.height),g=c.getContext('2d');
+    g.drawImage(im,0,0);
+    // A cool exposed edge and a darker lower recess on each casing.
+    const grad=g.createLinearGradient(0,0,0,im.height);
+    grad.addColorStop(0,'#97ceff42');grad.addColorStop(.11,'#7fc3fa14');
+    grad.addColorStop(.52,'#15182a12');grad.addColorStop(.92,'#06091984');grad.addColorStop(1,'#080915ad');
+    g.globalCompositeOperation='source-atop';g.fillStyle=grad;g.fillRect(0,0,im.width,im.height);
+    return texture(c,true);
+  }
   const deck=deckMap(images),panel=filtered(images.lift),plate=filtered(images.hatch),rail=filtered(images.rail);
   const emblems=[filtered(images.cinder),filtered(images.cobalt)], turbine=filtered(images.turbine);
   const dais=texture(images.dais);

@@ -1,3 +1,5 @@
+import {lighting,atmosphere,shock,fire,ion} from './art/furnace.js';
+import {groundEffects} from './art/embers.js';
 import {loads} from './art/foundry.js';
 import {skyrail} from './art/skyrail.js';
 import {postProcess} from './art/post.js';
@@ -13,22 +15,29 @@ const ico = new T.IcosahedronGeometry(1,0);
 const orbShape = new T.IcosahedronGeometry(1,1);
 const rod = new T.CylinderGeometry(1,1,1,6);
 const hoop = new T.TorusGeometry(1,.035,5,36);
-const shadow = new T.CircleGeometry(1,14);
-const shadowMat = new T.MeshBasicMaterial({color:0x161c22,transparent:true,opacity:.40,depthWrite:false});
+const shadow = new T.PlaneGeometry(2,2);
+const shadowMat = new T.ShaderMaterial({
+  transparent:true,depthWrite:false,uniforms:{weight:{value:.84}},
+  vertexShader:`varying vec2 v;void main(){v=2.*uv-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+  fragmentShader:`varying vec2 v;uniform float weight;
+    void main(){gl_FragColor=vec4(.002,.003,.007,weight*(1.-smoothstep(.08,1.,dot(v,v))));}`
+});
+const floorNormal=new T.Vector3(),forward=new T.Vector3(0,0,1),inverse=new T.Quaternion();
+const handDepth=new T.Matrix4().set(1,0,0,0, 0,1,0,0, 0,0,.09,-.91, 0,0,0,1);
 const up = new T.Vector3(0,1,0);
 const target = new T.Vector3();
 const damp = (rate, dt) => 1-Math.exp(-rate*dt);
 
 export function lights(scene, hands=false) {
-  scene.add(new T.HemisphereLight(0xb2ccff,0x625486,hands ? 1.04 : .76));
-  const sun=new T.DirectionalLight(0xffbc80,hands ? 3.6 : 4.35);
-  sun.position.set(-69,46,-50);
+  scene.add(new T.HemisphereLight(0xb2cbff,0x574977,hands ? .84 : .49));
+  const sun=new T.DirectionalLight(0xffba77,hands ? 3.39 : 5.32);
+  sun.position.set(-62,70,-40);
   scene.add(sun);
-  const fill=new T.DirectionalLight(0x96c9ff,hands ? 1.95 : 1.43);
+  const fill=new T.DirectionalLight(0x67baff,hands ? 1.79 : 1.19);
   fill.position.set(23,12,36);
   scene.add(fill);
-  const rim=new T.DirectionalLight(0xb5e9ff,hands?3.36:1.1);
-  rim.position.set(-2,1.3,-.47);
+  const rim=new T.DirectionalLight(0x84dfff,hands?3.95:1.44);
+  rim.position.set(-.71,.47,-1);
   scene.add(rim);
   if(hands) return;
   sun.castShadow=true;
@@ -40,11 +49,11 @@ export function lights(scene, hands=false) {
   sun.shadow.autoUpdate=false;
   sun.shadow.needsUpdate=true;
   for(const [i,stand] of stands.entries()){
-    const light=new T.PointLight(teamColors[i].signal,170,18);
-    light.position.set(0,4,stand.z*.92);
+    const light=new T.PointLight(teamColors[i].signal,112,15);
+    light.position.set(0,3.62,stand.z*1.035);
     scene.add(light);
-    const gate=new T.PointLight(0xff9d53,87,13,2);
-    gate.position.set(i?5:-5,4.85,stand.z*.79);
+    const gate=new T.PointLight(0xffae55,69,14,2);
+    gate.position.set(0,5.1,stand.z*.776);
     scene.add(gate);
   }
 }
@@ -67,26 +76,37 @@ function createEffect(e) {
   const impact=e.kind==='impact';
   const combo=e.kind==='combo';
   const color=ray ? (e.kind==='sniper'?0xffb656:0x39caff) :
-    impact ? teamColors[e.team].signal : combo ? 0x8760ff : 0xff6618;
+    impact ? (e.lethal?0xff9e45:0xff6551) : combo ? ion : e.orb ? shock : fire;
   const start=new T.Vector3(e.x,e.y,e.z);
   const end=ray ? new T.Vector3(e.ex,e.ey,e.ez) : start;
   const beams=[];
   if(ray) {
-    for(const [r,c,opacity] of [[.073,color,.21],[.033,color,.86],[.013,0xffffff,1]]){
+    for(const [r,c,opacity] of [[.084,color,.147],[.026,color,.93],[.011,0xffffff,1]]){
       const obj=mesh(group,rod,fading(c,opacity));
       obj.scale.set(r,1,r);
       beams.push(obj);
     }
-    glow(group,color,1.3,.85).position.copy(end);
+    if(e.solid){
+      glow(group,color,1.56,.76).position.copy(end);
+      const star=glow(group,0xfff1cb,.54,.96);
+      star.scale.set(1.49,.074,1);star.position.copy(end);
+    }
   } else {
     group.position.copy(start);
     if(!impact) {
-      const ring=mesh(group,hoop,fading(combo?0x91cbff:0xffae4c,.72));
+      const ring=mesh(group,hoop,fading(combo?0x91cbff:e.orb?0x80faff:0xffae4c,.65));
       ring.rotation.x=Math.PI/2.4;
-      const cloud=mesh(group,orbShape,fading(color,.15));
+      // A hot inner core surrounded by cooler, irregular lobes.
+      const seed=seeded(e.id);
+      for(let i=0;i<7;i++){
+        const angle=i*2.4;
+        const plume=glow(group,i%3?color:0xffebc2,.78+seed()*.42,.49);
+        plume.position.set(.53*Math.cos(angle),seed()*.74-.15,.53*Math.sin(angle));
+      }
+      const cloud=mesh(group,orbShape,fading(color,.067));
       cloud.scale.setScalar(.72);
     }
-    glow(group,color,impact?2.6:4,1);
+    glow(group,color,impact?1.84:3.3,.8);
     glow(group,0xfff6ce,impact?.85:1.65,.95);
     const random=seeded(e.id);
     const sparks=new T.InstancedMesh(rod,fading(0xffffff),impact&&!e.lethal?16:44);
@@ -104,7 +124,7 @@ function createEffect(e) {
   }
   group.traverse(o=>{if(o.material) o.userData.opacity=o.material.opacity;});
   const radius=impact ? (e.lethal?2.1:1.05) : combo?6.4:3.65;
-  return {group,ray,beams,start,end,color,owner:e.owner,age:0,radius,ttl:ray?.135:impact?.27:.43};
+  return {group,ray,beams,start,end,color,owner:e.owner,age:0,radius,impact,solid:e.solid,ttl:ray?.145:impact?.29:.57};
 }
 
 function discard(group) {
@@ -123,13 +143,14 @@ function projectile(q) {
   const ring=mesh(root,hoop,finish(orb?0x8d99ff:0xffaf6f,true));
   ring.scale.setScalar(orb?.40:.18);
   const halo=glow(root,color,orb?2.46:2.12,.77);
-  const trail=mesh(root,rod,finish(color,true));
+  const trail=mesh(root,rod,fading(color,.62));
   trail.visible=false;
-  trail.scale.set(.045,2.42,.045);
-  if (!orb){
-    const plume=glow(root,0xff5b13,1,.96);
-    trail.add(plume);
-    plume.scale.set(24,.45,1);
+  trail.scale.set(orb?.028:.038,orb?1.76:2.68,orb?.028:.038);
+  for(let i=0;i<4;i++){
+    const plume=glow(trail,color,1,.53-i*.112);
+    plume.position.y=.36-.21*i;
+    const radius=orb?.39+i*.15:.46+i*.1;
+    plume.scale.set(radius/trail.scale.x,radius/trail.scale.y,1);
   }
   return {group:root,body,ring,halo,trail,orb};
 }
@@ -144,14 +165,19 @@ export async function createWorld(canvas) {
   renderer.autoClear=false;
   renderer.setClearColor(0x0b1422);
   const scene=new T.Scene();
-  scene.fog=new T.FogExp2(0x5d6374,.0117);
+  scene.fog=new T.FogExp2(0x4b5d77,.0136);
   renderer.shadowMap.enabled=true;
   renderer.shadowMap.type=T.PCFSoftShadowMap;
   lights(scene);
   const arena=new T.Group();
   buildArena(arena);
   const post=postProcess(renderer);
-  const rail=skyrail(arena,scene);
+  const camera=new T.PerspectiveCamera(75,1,.08,950);
+  camera.rotation.order='YXZ';
+  const handScene=new T.Scene(), handCam=new T.PerspectiveCamera(57,1,.02,3);
+  const lightsFX=lighting(scene,handScene,camera);
+  const rail=skyrail(arena,scene,lightsFX);
+  const burns=groundEffects(scene),air=atmosphere(scene);
   arena.traverse(o=>{
     if (o.isMesh && o.material.isMeshStandardMaterial) o.castShadow=o.receiveShadow=true;
   });
@@ -163,14 +189,11 @@ export async function createWorld(canvas) {
   environment.mapping=T.EquirectangularReflectionMapping;
   environment.needsUpdate=true;
   scene.environment=environment;
-  scene.environmentIntensity=1.03;
+  scene.environmentIntensity=.96;
 
-  const camera=new T.PerspectiveCamera(75,1,.08,950);
-  camera.rotation.order='YXZ';
-  const handScene=new T.Scene(), handCam=new T.PerspectiveCamera(57,1,.02,3);
   lights(handScene,true);
   handScene.environment=environment;
-  handScene.environmentIntensity=1.31;
+  handScene.environmentIntensity=1.52;
   const held=new T.Group();
   handScene.add(held);
   held.scale.setScalar(.55);
@@ -181,8 +204,12 @@ export async function createWorld(canvas) {
   const origin=new T.Vector3();
   const fill=new T.PointLight(0x54dcff,.1,1);
   held.add(fill);
-  const burst=new T.PointLight(0xffffff,0,12);
-  scene.add(burst);
+  const flare=glow(held,0xfffcdf,1,.96);
+  flare.scale.set(.83,.039,1);
+  const core=glow(held,0xffffff,.165,.96);
+  const segment=new T.Vector3();
+  let roundTime=-1;
+
   let bank=0, rush=0, recoil=0, fired=false;
   const flags=stands.map((s,i)=>{
     const flag=createFlag(i);
@@ -215,6 +242,10 @@ export async function createWorld(canvas) {
     camera.aspect=handCam.aspect=w/h;
     camera.updateProjectionMatrix();
     handCam.updateProjectionMatrix();
+    // Compress hands into the nearest nine percent of the depth range.
+    // Preserves the arena depth behind them for shadow and contact lookups.
+    handCam.projectionMatrix.premultiply(handDepth);
+    handCam.projectionMatrixInverse.copy(handCam.projectionMatrix).invert();
   }
 
   function avatars(state,localId,dt) {
@@ -227,7 +258,10 @@ export async function createWorld(canvas) {
       if(!model||model.team!==p.team){
         model?.group.removeFromParent();
         model=makePilot(p.id,p.team);
-        const footprint=mesh(model.group,shadow,shadowMat,0,.028,0);
+        model.group.traverse(obj=>{
+          if(obj.material?.isMeshStandardMaterial)obj.receiveShadow=true;
+        });
+        const footprint=mesh(model.group,shadow,shadowMat.clone(),0,.028,0);
         footprint.rotation.x=-Math.PI/2;
         model.footprint=footprint;
         scene.add(model.group);soldiers.set(p.id,model);
@@ -235,8 +269,20 @@ export async function createWorld(canvas) {
       animatePilot(model,p,state,dt,camera.position,focal);
       const pos=model.group.position,floor=floorY(pos.x,pos.z,pos.y,.4);
       model.footprint.visible=Number.isFinite(floor)&&pos.y-floor<3&&model.death<2.65;
-      model.footprint.scale.set(.47,.34+.53*model.pose.settle,1);
-      if(model.footprint.visible)model.footprint.position.y=floor-pos.y+.06;
+      if(model.footprint.visible){
+        const gap=Math.max(0,pos.y-floor),drop=model.pose.settle;
+        model.footprint.scale.set(.74+.16*gap,.55+.75*drop+.18*gap,1);
+        model.footprint.material.uniforms.weight.value=.79/(1+gap*1.74);
+        model.footprint.position.y=floor-pos.y+.047;
+        const slope=(floorY(pos.x,pos.z+.095,pos.y,.4)-floorY(pos.x,pos.z-.095,pos.y,.4))/.19;
+        floorNormal.set(0,1,Math.abs(slope)<.35?-slope:0).normalize();
+        floorNormal.applyQuaternion(inverse.copy(model.group.quaternion).invert());
+        model.footprint.quaternion.setFromUnitVectors(forward,floorNormal);
+      }
+      if(model.flash){
+        lightsFX.offer(model.spark.getWorldPosition(segment),model.weapon===2?shock:fire,
+           19*Math.max(0,1-model.shotTime/.086),5.7);
+      }
     }
     for(const [id,model] of soldiers)if(!present.has(id))model.group.visible=false;
   }
@@ -263,8 +309,7 @@ export async function createWorld(canvas) {
 
   function combat(state,localId,dt) {
     const present=new Set();
-    let closest=18;
-    burst.intensity=0;
+
     for(const q of state.projectiles) {
       present.add(q.id);
       let shot=shots.get(q.id);
@@ -274,19 +319,20 @@ export async function createWorld(canvas) {
         shot.group.position.copy(dst);scene.add(shot.group);
       }
       const delta=dst.clone().sub(shot.group.position);
-      if(!shot.orb && delta.lengthSq()>.0001) {
+      if(delta.lengthSq()>.0001) {
         const dir=delta.normalize();
         shot.trail.quaternion.setFromUnitVectors(up,dir);
         shot.trail.visible=true;
-        shot.trail.position.copy(dir).multiplyScalar(-1.24);
+        shot.trail.position.copy(dir).multiplyScalar(shot.orb?-.91:-1.34);
       }
       shot.group.position.lerp(dst,damp(27,dt));
       const nearCamera=shot.group.position.distanceTo(camera.position);
-      if(nearCamera<closest) {
-        closest=nearCamera;
-        burst.position.copy(shot.group.position);
-        burst.color.set(shot.orb?0x33acff:0xff5415);
-        burst.intensity=shot.orb?22:14;
+      if(nearCamera>1.15){
+        lightsFX.offer(shot.group.position,shot.orb?shock:fire,shot.orb?13:18,5.4);
+        if(elapsed-(shot.lastTrail||0)>.023){
+          rail.trail(shot.group.position,shot.orb);
+          shot.lastTrail=elapsed;
+        }
       }
       const apparentScale=q.owner===localId ? T.MathUtils.smoothstep(nearCamera,1.15,3.4) : 1;
       shot.group.visible=apparentScale>.02;
@@ -302,6 +348,7 @@ export async function createWorld(canvas) {
       reported.add(e.id);
       if(effects.has(e.id)||pickups.has(e.id))continue;
       rail.event(e);
+      burns.mark(e);
       if(e.kind==='pickup'){
         pickups.add(e.id);
         continue;
@@ -325,16 +372,32 @@ export async function createWorld(canvas) {
         const from=fx.owner===localId?origin:fx.start;
         for(const beam of fx.beams)setRay(beam,from,fx.end);
       } else fx.group.scale.setScalar(fx.radius*(.27+.73*Math.sqrt(t)));
-      const power=(1-t)**3*(fx.ray?7:fx.radius*34);
-      if(power>burst.intensity){
-        burst.intensity=power;
-        burst.color.set(fx.color);
-        burst.position.copy(fx.end);
-        burst.position.y+=.42;
+      const power=(1-t)**3;
+      if(fx.ray){
+        // Light the tracer's closest approach and its contact point.
+        const from=fx.owner===localId?origin:fx.start;
+        const dir=segment.copy(fx.end).sub(from);
+        const along=target.copy(camera.position).sub(from).dot(dir)/Math.max(.0001,dir.lengthSq());
+        dir.multiplyScalar(T.MathUtils.clamp(along,.046,.94)).add(from);
+        lightsFX.offer(dir,fx.color,power*7,4);
+        if(fx.solid){
+          const impact=segment.copy(fx.end).lerp(from,Math.min(.2,.28/Math.max(.1,fx.end.distanceTo(from))));
+          lightsFX.offer(impact,fx.color,power*26,5.4);
+        }
+      }else{
+        const light=segment.copy(fx.end);light.y+=.37;
+        lightsFX.offer(light,fx.color,power*(fx.impact?13:fx.radius*29),fx.impact?3.5:10.5);
       }
       fx.age+=dt;
       fx.group.traverse(o=>{if(o.material)o.material.opacity=o.userData.opacity*(1-t);});
     }
+  }
+
+  function clearEffects(){
+    for(const shot of shots.values())discard(shot.group);
+    for(const fx of effects.values())discard(fx.group);
+    shots.clear();effects.clear();pickups.clear();
+    rail.reset();burns.reset();recoil=0;fired=false;
   }
 
   function preview(dt) {
@@ -351,9 +414,7 @@ export async function createWorld(canvas) {
     }
     if(wasPlaying){
       for(const model of soldiers.values())model.group.visible=false;
-      for(const shot of shots.values())discard(shot.group);
-      for(const fx of effects.values())discard(fx.group);
-      shots.clear();effects.clear();pickups.clear();
+      clearEffects();
     }
   }
 
@@ -363,9 +424,11 @@ export async function createWorld(canvas) {
     elapsed+=dt;
     const me=state?.players.find(p=>p.id===localId);
     let drawHands=false;
-    if(!me){preview(dt);burst.intensity=0;}
+    if(!me){preview(dt);lightsFX.begin(resolution);}
     else {
-      const roundChanged=lastRound!==state.round;
+      const roundChanged=lastRound!==state.round||roundTime>state.time;
+      roundTime=state.time;
+      if(roundChanged)clearEffects();
       const body=view.body || me;
       const eye=target.set(body.x,body.y+(me.alive?1.55:.60),body.z);
       if(!wasPlaying || roundChanged || camera.position.distanceToSquared(eye)>12)camera.position.copy(eye);
@@ -395,12 +458,20 @@ export async function createWorld(canvas) {
         -motion*(rush*.04+body.vy*.0016),-.447+kick*.067);
       held.rotation.set(.056+kick*.131,.157,-.052+sway*.016-motion*bank*.099-kick*.071);
       for(let i=1;i<=3;i++)firstWeapons[i].visible=i===active;
-      muzzle.visible=fired;
-      muzzle.material.color.set(active===2?0x54dcff:0xff9232);
+      lightsFX.begin(resolution);
+      handScene.environmentRotation.setFromQuaternion(inverse.copy(camera.quaternion).invert());
+      const warm=body.z>0;
+      const vault=Math.abs(body.z)>37&&body.y<8;
+      const bounce=vault?teamColors[warm?0:1].signal:0xb8d8ff;
+      muzzle.visible=core.visible=flare.visible=fired;
+      muzzle.material.color.set(active===2?0x54dcff:active===3?0xff7834:0xffc566);
       muzzle.material.opacity=Math.min(1,recoil*2.25);
       muzzle.position.set(0,.028,muzzleZ[active]);
-      fill.color.copy(muzzle.material.color);
-      fill.intensity=.075+recoil*1.7;
+      core.position.copy(muzzle.position);
+      flare.position.copy(muzzle.position);
+      core.material.opacity=flare.material.opacity=muzzle.material.opacity;
+      fill.color.set(bounce).lerp(muzzle.material.color,Math.min(1,recoil*3.8));
+      fill.intensity=(vault?.114:.033)+recoil*.72;
       fill.position.copy(muzzle.position);
       // Map the separate viewmodel lens back to a world ray at the same pixel.
       muzzle.getWorldPosition(origin);
@@ -409,6 +480,7 @@ export async function createWorld(canvas) {
       origin.y*=ratio;
       if(view.zoom)origin.set(.06,-.09,-.42);
       origin.applyQuaternion(camera.quaternion).add(camera.position);
+      if(me.alive&&recoil>.015)lightsFX.offer(origin,muzzle.material.color,recoil*21,5.25);
       avatars(state,localId,dt);
       objective(state,localId);
       combat(state,localId,dt);
@@ -418,12 +490,13 @@ export async function createWorld(canvas) {
     camera.updateProjectionMatrix();
     sky.position.copy(camera.position);
     flags.forEach((f,i)=>waveFlag(f,elapsed+i));
-    rail.draw(state,view,camera,me,elapsed,dt,soldiers);
-    post.begin();
+    rail.draw(me?state:null,view,camera,me,elapsed,dt,soldiers,resolution);
+    lightsFX.finish();
+    burns.step(dt);air(elapsed,resolution);
+    post.begin(camera,me?soldiers:null,resolution);
     renderer.clear();
     renderer.render(scene,camera);
     if(drawHands) {
-      renderer.clearDepth();
       renderer.render(handScene,handCam);
     }
     post.end();

@@ -29,7 +29,7 @@ export function raster(ctx,sky) {
   const pixels=new Uint32Array(image.data.buffer);
   const depth=new Float32Array(pixels.length);
   const cx=width/2,cy=height/2;
-  const view={width,height,cx,cy,pixels,depth};
+  const view={width,height,cx,cy,pixels,depth,rgba:image.data};
   const near=.065;
   let eye,s,c,sp,cp,f;
   function begin(position,yaw,pitch,fov){
@@ -39,6 +39,24 @@ export function raster(ctx,sky) {
     f=cy/Math.tan(fov*Math.PI/360);
     Object.assign(view,{eye,s,c,sp,cp,f});
     depth.fill(0);
+  }
+
+  // If the camera settles while aiming, reuse the last opaque layer.
+  // Lighting, shadows, suits and particles still move every frame. Defer
+  // the copy until the second matching frame during normal movement.
+  let cache,previous,valid=false;
+  function terrain(draw){
+    const fixed=previous&&previous.x===eye.x&&previous.y===eye.y&&previous.z===eye.z&&
+      previous.s===s&&previous.c===c&&previous.sp===sp&&previous.f===f;
+    if(fixed&&valid){
+      pixels.set(cache.pixels);depth.set(cache.depth);return;
+    }
+    draw(api,eye);
+    valid=!!fixed;
+    if(fixed){
+      cache??={pixels:new Uint32Array(pixels.length),depth:new Float32Array(depth.length)};
+      cache.pixels.set(pixels);cache.depth.set(depth);
+    }else previous={x:eye.x,y:eye.y,z:eye.z,s,c,sp,f};
   }
 
   function transform(x,y,z,u=0,v=0,out={}) {
@@ -156,7 +174,18 @@ export function raster(ctx,sky) {
       const forward=f*cp+(y-cy)*sp,dy=f*sp-(y-cy)*cp,ay=Math.abs(dy);
       let dx=-cx*c-s*forward,dz=cx*s-c*forward;
       for(let x=0;x<width;x++,i++,dx+=c,dz-=s){
-        if(depth[i])continue;
+        if(depth[i]){
+          // A distant cold atmosphere, in packed RGB. No veil over the pilots
+          // or center of the near combat lane.
+          if(depth[i]<f/13){
+            const fog=Math.min(121,(f/depth[i]-13)*2.35)|0;
+            const src=pixels[i],keep=256-fog;
+            const rb=((src&0xff00ff)*keep+0x7b0037*fog)>>>8&0xff00ff;
+            const green=((src&0xff00)*keep+0x5500*fog)>>>8&0xff00;
+            pixels[i]=0xff000000|rb|green;
+          }
+          continue;
+        }
         const ax=Math.abs(dx),az=Math.abs(dz);
         let side,u,v,k;
         if(az>=ax&&az>=ay){
@@ -171,5 +200,6 @@ export function raster(ctx,sky) {
     }
     ctx.putImageData(image,0,0);
   }
-  return {begin,face,transform,screen,finish,view};
+  const api={begin,face,transform,screen,finish,terrain,view};
+  return api;
 }
