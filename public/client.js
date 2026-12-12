@@ -1,3 +1,7 @@
+import {arenaFor} from '../shared/arena.js';
+import {rules,styles} from '../shared/rules.js';
+import {matchOptions,roomOptions,mapName} from './match-options.js';
+import {setupMenu} from './setup.js';
 import {readSettings, stick} from './preferences.js';
 import {createMenus} from './menus.js';
 import { Predictor } from './prediction.js';
@@ -33,6 +37,20 @@ try {
   savedName=storage.getItem('twin-spire-name');
 } catch { /* Some browsers expose the storage object but block reads. */ }
 const settings=readSettings(storage,motionPreference.matches);
+let config=matchOptions(url,storage);
+let arena=arenaFor(config.map);
+const setup=setupMenu(config,selected=>{
+  configure(selected);
+  try{storage?.setItem('twin-spire-match',JSON.stringify(selected));}catch{}
+});
+function configure(options){
+  const changed=config.map!==options.map;
+  config=options;
+  arena=arenaFor(config.map);
+  setup.set(config);
+  history.replaceState(null,'',roomOptions(url,config));
+  if(changed)setRenderer(preferredQuality());
+}
 const readyLabel=validRoom(room)&&url.searchParams.get('room')?.toUpperCase()===room?'Join match':'Play now';
 $('room').value=room;
 $('callsign').value=savedName||'Pilot';
@@ -46,7 +64,7 @@ function acceptSetup(leaving=false) {
   }
   if (validRoom(code)) room=code;
   $('room').value=$('room-code').textContent=room;
-  url.searchParams.set('room',room);
+  roomOptions(url,config).searchParams.set('room',room);
   history.replaceState(null,'',url);
   const name=$('callsign').value.trim()||'Pilot';
   $('profile').querySelector('span').textContent=$('callsign').value=name;
@@ -74,7 +92,7 @@ if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
 function invite() {
   const link=new URL(location.pathname,inviteOrigin);
   link.searchParams.set('room',room);
-  return link.href;
+  return roomOptions(link,config).href;
 }
 
 let world;
@@ -83,6 +101,9 @@ let socket = null;
 let connectTimer;
 let id = null;
 let state = null;
+// Match round numbers are local to one room. Keep a separate sequence for
+// transient lights, particles, animations and decals in the cached renderer.
+let sceneRound=0, sceneState=null;
 let self = null;
 let buttons = { fire: false, alt: false };
 const pulseUntil = { fire: 0, alt: 0 };
@@ -111,7 +132,7 @@ const neutralPad={forward:0,strafe:0,jet:false,grapple:false,fire:false,alt:fals
 const analog={...neutralPad};
 const mouseLocked=()=>document.pointerLockElement===canvas;
 const locked=()=>mouseLocked()||padPlaying;
-const controlling = () => locked() && state?.phase === 'playing' && self?.alive;
+const controlling = () => loadedMap===config.map && locked() && state?.phase === 'playing' && self?.alive;
 
 function sendInput() {
   if (socket?.readyState !== WebSocket.OPEN || !self?.alive || state?.phase !== 'playing' || state.countdown) {
@@ -139,7 +160,8 @@ function sendInput() {
 }
 setInterval(() => { if (controlling()) sendInput(); }, 1000 / 30);
 
-function clearControls() {
+function clearControls(keepScores=false) {
+  const held=keepScores && analog.board;
   thrust(false);
   Object.assign(analog,neutralPad);
   keys.clear();
@@ -149,7 +171,8 @@ function clearControls() {
   pulseUntil.alt = 0;
   jump = false;
   dodge = null;
-  tabHeld = false;
+  if(!keepScores) tabHeld = false;
+  analog.board=held;
   view.zoom = false;
   view.moving = false;
   view.firing = false;
@@ -195,7 +218,8 @@ function showLobby(message = '') {
   const previousSocket = socket;
   socket = null;
   clearTimeout(connectTimer);
-  state = null;
+  state = sceneState = null;
+  $('loading-arena').hidden=true;
   self = null;
   id = null;
   weaponShown = 0;
@@ -222,7 +246,7 @@ function ready(enabled,label) {
 }
 function start(pad) {
   if (displayFailed) { location.reload(); return; }
-  if (socket||!world||!acceptSetup()) return;
+  if (socket||!world||loadedMap!==config.map||!acceptSetup()) return;
   const name=$('callsign').value;
   wakeSound();
   $('lobby-feedback').textContent='';
@@ -233,6 +257,7 @@ function start(pad) {
   endpoint.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   endpoint.searchParams.set('room', room);
   endpoint.searchParams.set('name', name);
+  roomOptions(endpoint,config).searchParams.set('style',config.style);
   let connection;
   try { connection = new WebSocket(endpoint); }
   catch { showLobby('Could not open a connection. Confirm the server is running and retry.'); return; }
@@ -396,6 +421,12 @@ function playAction(action, kind, local, muzzle) {
   sound(kind, volume, pan);
 }
 
+function badge(p) {
+  // Solo opponents all wear enemy paint. Keep our personal menu portrait.
+  const variant=state.mode==='dm'?(p.id===id?'':'-0'):'-'+p.team;
+  return 'art/baked/pilot'+p.style+variant+'.webp';
+}
+
 function receiveState(next) {
   const previous = state;
   const oldSelf = self;
@@ -404,6 +435,20 @@ function receiveState(next) {
   if (!self) return;
   clearTimeout(connectTimer);
   const freshRound = !previous || previous.round !== state.round;
+  const solo=state.mode==='dm',capture=state.mode==='ctf';
+  if(freshRound)sceneRound++;
+  sceneState={...state,round:sceneRound};
+  if(freshRound){
+    configure({map:state.map,mode:state.mode,style:self.style});
+    document.body.dataset.match=state.mode;
+    $('pilot-badge').src=badge(self);
+    $('pilot-badge').alt=styles[self.style];
+    document.querySelector('.goal span').textContent='First to '+state.limit;
+    for(const [i,el] of document.querySelectorAll('.team-score').entries()){
+      el.querySelector('b').textContent=solo?(i?'Rival':'You'):teamNames[i];
+      el.querySelector('use').setAttribute('href',capture?'#i-flag':'#i-kill');
+    }
+  }
   announce(feed.read(state, self, !previous), freshRound);
   const seconds = Math.max(0, Math.ceil(state.clock - 1e-8));
   const clock = $('clock');
@@ -423,14 +468,15 @@ function receiveState(next) {
     view.pitch = self.pitch;
     view.weapon = self.weapon;
     fireUntil = 0;
-    clearControls();
+    clearControls(!freshRound);
     moveUntil = pickupUntil = stepDistance = 0;
-    if (freshRound) showNotice('You are on ' + teamNames[self.team] + ' team', 'spawn');
+    if (freshRound) showNotice(solo?'Free for all  ·  First to '+state.limit:
+      teamNames[self.team]+' team  ·  '+(capture?'Capture the flag':'First to '+state.limit+' frags'), 'spawn');
     else sound('spawn');
   }
   if (oldSelf && !freshRound) {
     if (oldSelf.alive && !self.alive) {
-      clearControls();
+      clearControls(true);
       sound('eliminated');
     } else if (self.hp < oldSelf.hp && self.alive) {
       damageUntil = performance.now() + 230;
@@ -462,7 +508,7 @@ function receiveState(next) {
       else if (flag.team === self.team && flag.state === 'carried') showNotice('Your flag was taken', 'flag');
       else if (flag.team === self.team && flag.state === 'home') showNotice('Your flag is home', 'flag');
     }
-    state.score.forEach((score, team) => { if (score > previous.score[team]) showNotice(teamNames[team] + ' team captured', 'score'); });
+    if(capture)state.score.forEach((score, team) => { if (score > previous.score[team]) showNotice(teamNames[team] + ' team captured', 'score'); });
     const knownEffects = new Set(previous.effects.map(fx => fx.id));
     const fallen=new Set();
     for (const fx of state.effects) if (!knownEffects.has(fx.id)) {
@@ -502,11 +548,22 @@ function receiveState(next) {
   for (const slot of document.querySelectorAll('[data-slot]')) {
     slot.classList.toggle('locked',!self.inventory.includes(Number(slot.dataset.slot)));
   }
-  $('red-score').textContent = state.score[0];
-  $('blue-score').textContent = state.score[1];
-  for (const flag of state.flags) $(flag.team ? 'blue-flag' : 'red-flag').textContent = { home: 'Home', dropped: 'Dropped', carried: 'Taken' }[flag.state];
-  $('allegiance').textContent = teamNames[self.team] + ' team';
-  $('vitals').className = self.team ? 'blue' : 'red';
+  if(solo){
+    const rival=Math.max(...state.score.filter((_,i)=>i!==id));
+    const rank=standing(self.kills);
+    $('red-score').textContent=self.kills;
+    $('blue-score').textContent=rival;
+    $('red-flag').textContent='Rank '+rank;
+    $('blue-flag').textContent='Best';
+  }else{
+    $('red-score').textContent=state.score[0];
+    $('blue-score').textContent=state.score[1];
+    if(capture)for(const flag of state.flags)
+      $(flag.team?'blue-flag':'red-flag').textContent={home:'Home',dropped:'Dropped',carried:'Taken'}[flag.state];
+    else $('red-flag').textContent=$('blue-flag').textContent='Frags';
+  }
+  $('allegiance').textContent=solo?styles[self.style]:teamNames[self.team]+' team';
+  $('vitals').className=solo?'solo':self.team?'blue':'red';
   const hp = Math.max(0, Math.ceil(self.hp));
   $('hp').textContent = hp;
   $('vitals').classList.toggle('critical',hp<=30);
@@ -516,44 +573,66 @@ function receiveState(next) {
   const carrying = state.flags.some(flag => flag.carrier === id);
   const ownFlag = state.flags.find(flag => flag.team === self.team);
   $('objective').textContent = carrying ? (ownFlag?.state === 'home' ? 'Bring the flag to your stand' : 'Recover your flag to score') : '';
-  if (!self.alive) $('respawn-time').textContent = 'Back at base in ' + Math.max(1, Math.ceil(self.respawn)) + 's';
+  if (!self.alive) $('respawn-time').textContent = 'Back in ' + Math.max(1, Math.ceil(self.respawn)) + 's';
   showWeapon();
   updatePanels();
 }
 
+// A tie goes to overtime. Deaths only stabilize row order.
+function standing(kills) {
+  return 1+state.score.filter(n=>n>kills).length;
+}
+
 function updateBoard(results) {
-  const title = results && state.winner != null ? teamNames[state.winner] + ' team wins' : 'Scoreboard';
+  const solo=state.mode==='dm',capture=state.mode==='ctf';
+  const roster=results?state.finalStandings:state.players;
+  const champion=solo?roster.find(p=>p.id===state.winner)?.name:teamNames[state.winner]+' team';
+  const title=results&&state.winner!=null?champion+' wins':'Scoreboard';
   $('board-title').textContent = title;
-  $('board-kicker').textContent = results ? 'Round complete' : 'Capture the flag';
+  $('board-kicker').textContent=mapName(state.map)+'  /  '+rules[state.mode].name+'  /  First to '+state.limit;
   $('board-clock').textContent=results ? 'Final' : $('clock').textContent;
   $('board-footer').textContent=results ? 'Next round in '+Math.max(1,Math.ceil(state.remaining))+'s' :
-    boardOpen?'Match live · First to 3':analog.board?'Release View to close':'Release Tab to close';
+    boardOpen?'Match live':analog.board?'Release View to close':'Release Tab to close';
   // Retain mouse capture when play continues automatically across rounds.
   if (results && mouseLocked()) $('board-footer').textContent+='   ·   Esc to release mouse';
   $('board-back').hidden=!(boardOpen || (results && !mouseLocked()));
   $('board-back').querySelector('span').textContent=results?'Leave match':'Back';
-  const roster = results ? state.finalStandings : state.players;
-  const key = JSON.stringify([results, state.score, id, roster.map(p => [p.id, p.team, p.name, p.bot, p.captures, p.kills, p.deaths])]);
+  const key = JSON.stringify([state.mode, results, state.score, id, roster.map(p => [p.id, p.team, p.style, p.name, p.bot, p.captures, p.kills, p.deaths])]);
   if (boardKey === key) return;
   boardKey = key;
   for (let team = 0; team < 2; team++) {
     const name = team ? 'blue' : 'red';
-    $('board-' + name + '-score').textContent = state.score[team];
-    const rows = roster.filter(p => p.team === team).sort((a, b) => b.captures - a.captures || b.kills - a.kills || a.deaths - b.deaths || a.id - b.id).map(p => {
+    const body=$('board-'+name), panel=body.closest('section');
+    panel.hidden=solo&&team===1;
+    if(panel.hidden){body.replaceChildren();continue;}
+    panel.querySelector('header strong').textContent=solo?'Free for all':teamNames[team]+' team';
+    panel.querySelector('table').setAttribute('aria-label',solo?'Free for all':teamNames[team]+' team');
+    panel.querySelector('header use').setAttribute('href',capture?'#i-flag':'#i-kill');
+    const second=panel.querySelector('th:nth-child(2) abbr');
+    second.textContent=capture?'Cap':'K/D';
+    second.title=capture?'Captures':'Kills per death';
+    $('board-'+name+'-score').textContent=solo?Math.max(...state.score):state.score[team];
+    const rows=roster.filter(p=>solo||p.team===team).sort((a,b)=>b.captures-a.captures||
+      b.kills-a.kills||a.deaths-b.deaths||a.id-b.id).map(p=>{
+
       const row = document.createElement('tr');
       const isSelf = p.id === id && (!results || (!p.bot && p.name===self.name));
       row.classList.toggle('self', isSelf);
       const playerName = row.insertCell();
       const name=document.createElement('span');
       name.textContent=p.name;
-      playerName.append(name);
-      playerName.title = p.name;
+      const portrait=document.createElement('img');
+      portrait.src=badge(p);
+      portrait.alt=styles[p.style];
+      if(solo)playerName.append(String(standing(p.kills)).padStart(2,'0')+' ');
+      playerName.append(portrait,name);
+      playerName.title = p.name+' · '+styles[p.style];
       if (p.bot || isSelf) {
         const tag = document.createElement('small');
         tag.textContent = isSelf ? 'YOU' : 'BOT';
         playerName.append(tag);
       }
-      for (const value of [p.captures, p.kills, p.deaths]) row.insertCell().textContent = value;
+      for (const value of [capture?p.captures:(p.kills/Math.max(1,p.deaths)).toFixed(1),p.kills,p.deaths]) row.insertCell().textContent = value;
       return row;
     });
     $('board-' + name).replaceChildren(...rows);
@@ -565,7 +644,7 @@ function elimination(killer,victim) {
   const row=document.createElement('li');
   function player(p) {
     const child=document.createElement('span');
-    child.className=p.team?'blue':'red';
+    child.className=state.mode==='dm'?(p.id===id?'solo':'red'):p.team?'blue':'red';
     child.textContent=p.id===id?'You':p.name;
     row.append(child);
   }
@@ -693,7 +772,7 @@ function draw(now) {
     if (damageUntil <= now) damageUntil = 0;
   }
   view.reduceMotion = settings.motion==='On';
-  view.body = controlling() ? predictor.predict(self, state.time, now) : self;
+  view.body = controlling() ? predictor.predict(self, state.time, now, arena) : self;
   if (self) {
     if (!fpsTime) fpsTime=now;
     else frames++;
@@ -704,7 +783,7 @@ function draw(now) {
     const body=view.body;
     const ready=body.hookReady<=state.time;
     $('hook').classList.toggle('ready',ready);
-    $('hook').classList.toggle('target',ready && Boolean(hookTarget(body,view.yaw,view.pitch)));
+    $('hook').classList.toggle('target',ready && Boolean(hookTarget(body,view.yaw,view.pitch,arena)));
     $('fuel').style.transform='scaleX('+body.fuel+')';
     $('move-event').hidden=now>=moveUntil;
     $('pickup-event').hidden=now>=pickupUntil;
@@ -721,8 +800,8 @@ function draw(now) {
     $('hit-marker').hidden = now >= hitUntil;
     $('crosshair').classList.toggle('fired', view.firing);
   }
-  if (state && world) {
-    world.draw(state,id,view,dt);
+  if (state && world && loadedMap===state.map) {
+    world.draw(sceneState,id,view,dt);
     if (world.overBudget && automatic) {
       $('saved').textContent='Frame rate low · Using Fast';
       setRenderer('fast');
@@ -732,7 +811,7 @@ function draw(now) {
 }
 
 let software;
-let automatic=false, renderer='', layer, generation=0;
+let automatic=false, renderer='', loadedMap, layer, generation=0;
 function softwareOnly() {
   const probe=document.createElement('canvas').getContext('webgl2');
   if (!probe) return true;
@@ -750,9 +829,20 @@ async function setRenderer(requested) {
   const fast=requested==='fast'||(requested!=='native'&&(software??=softwareOnly()));
   if (fast && requested==='high') $('saved').textContent='Hardware WebGL unavailable · Using Fast';
   const next=fast?'fast':'high';
-  if(next===renderer) {
+  const map=config.map;
+  if(next===renderer&&loadedMap===map) {
     automatic=requested!=='native'&&!fast;
+    displayFailed=false;
+    $('loading-arena').hidden=true;
+    if(!socket)ready(true,readyLabel);
     return;
+  }
+  if(loadedMap!==map){
+    if(!socket)ready(false,'Loading…');
+    else {
+      $('loading-arena').textContent='Loading '+mapName(map)+'…';
+      $('loading-arena').hidden=false;
+    }
   }
   const replacement=document.createElement('canvas');
   replacement.className='render-layer';
@@ -760,7 +850,7 @@ async function setRenderer(requested) {
   try {
     const module=fast?await import('./fast.js'):await import('./world.js');
     if(token!==generation) return;
-    const fresh=await module.createWorld(replacement);
+    const fresh=await module.createWorld(replacement,map);
     if(token!==generation) {fresh.dispose?.();return;}
     layer?.remove();
     world?.dispose?.();
@@ -768,9 +858,10 @@ async function setRenderer(requested) {
     canvas.after(replacement);
     layer=replacement;
     world=fresh;
-    renderer=next;
+    renderer=next;loadedMap=map;
     automatic=requested!=='native'&&!fast;
     displayFailed=false;
+    $('loading-arena').hidden=true;
     if (!socket) ready(true,readyLabel);
     if (!self && !document.body.dataset.page && !document.activeElement.matches('input')) menus.show();
   } catch (error) {
@@ -780,7 +871,8 @@ async function setRenderer(requested) {
       $('saved').textContent='High unavailable · Using Fast';
       return setRenderer('fast');
     }
-    if(!world) {
+    if(!world||loadedMap!==map) {
+      if(socket)showLobby('Arena unavailable. Reload to retry.');
       displayFailed=true;
       ready(true,'Retry');
       $('lobby-feedback').textContent='Arena unavailable. Reload to retry.';
@@ -805,6 +897,9 @@ function apply(key) {
 const menus=createMenus(settings,{apply,start,resume,invite,acceptSetup,closeBoard,
   leave:()=>showLobby(),scores:()=>{boardOpen=true;updatePanels();}});
 apply();
-const quality=url.searchParams.get('quality');
-setRenderer(['fast','high','native'].includes(quality)?quality:settings.quality.toLowerCase());
+function preferredQuality(){
+  const quality=url.searchParams.get('quality');
+  return ['fast','high','native'].includes(quality)?quality:settings.quality.toLowerCase();
+}
+setRenderer(preferredQuality());
 requestAnimationFrame(draw);

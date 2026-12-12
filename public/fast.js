@@ -6,7 +6,7 @@ import {lightField} from './art/illumination.js';
 import {fastEffects} from './art/fast-fx.js';
 import {squad} from './art/rig-raster.js';
 import {banner} from './art/banner.js';
-import {anchors} from '../shared/arena.js';
+import {arenaFor} from '../shared/arena.js';
 import {raster,texture} from './art/raster.js';
 import {course} from './art/course.js';
 
@@ -28,7 +28,9 @@ function halo(ctx,x,y,r,color,opacity=1,stretch=1){
   ctx.globalAlpha=1;
 }
 
-export async function createWorld(canvas){
+export async function createWorld(canvas,map='spire'){
+  const layout=arenaFor(map),{anchors}=layout;
+  const industrial=map==='reactor'?await import('./art/reactor-fast.js'):null;
   const banners=[banner(0),banner(1)];
   const images={};
   const names=['sky0','sky1','sky2','sky3','sky4','sky5','deck','gun1','gun2',
@@ -46,13 +48,15 @@ export async function createWorld(canvas){
   const shadeGun=handLight(kit,images);
   const shots=discharges(),barrel=barrelEffects();
   const sky=names.slice(0,6).map(n=>texture(images[n]).rgba);
-  const terrain=course(images),pilots=squad();
+  const terrain=industrial?industrial.reactorCourse(images,layout):course(images);
+  const environment=industrial?industrial.ambientReactor:ambient;
+  const pilots=squad();
   const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
   let r,w,h,elapsed=0,kick=0,firing=false,lastRatio=0;
   let sampleTime=0, frames=0, renderMs=0, scale=.64, vignette;
   const bloom=new OffscreenCanvas(1,1);
   const blur=bloom.getContext('2d');
-  const lighting=lightField(),effects=fastEffects();
+  const lighting=lightField(layout.floorY),effects=fastEffects();
   function line(p,q,color,width){
     if(!p||!q)return;
     ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);
@@ -68,7 +72,10 @@ export async function createWorld(canvas){
         const fps=frames/sampleTime, cost=renderMs/frames;
         const down=fps<58.8||cost>8.2||fps>62&&fps<84;
         const up=cost<5.6&&(fps>125||fps>=59.8&&fps<=61);
-        const next=down?Math.max(.48,scale-(fps<68?.18:.065)):up?Math.min(1,scale+.025):scale;
+        // Allow one extra step only under sustained pressure at the usual
+        // floor. The weapon, reticle, score strip and badges stay full size.
+        const floor=industrial && scale<=.5 && (scale<.48||cost>9||fps<59) ? .44 : .48;
+        const next=down?Math.max(floor,scale-(fps<68?.18:.065)):up?Math.min(1,scale+.025):scale;
         if(scale!==next)lastRatio=0;
         scale=next;sampleTime=frames=renderMs=0;
       }
@@ -92,7 +99,7 @@ export async function createWorld(canvas){
       vignette.addColorStop(0,'#00000800');vignette.addColorStop(1,'#03061281');
     }
     const me=state?.players[id],body=view.body||me;
-    const eye=me?{x:body.x,y:body.y+(me.alive?1.55:.6),z:body.z}:{x:-31,y:18,z:47};
+    const eye=me?{x:body.x,y:body.y+(me.alive?1.55:.6),z:body.z}:industrial?{x:-11,y:6.95,z:15}:{x:-31,y:18,z:47};
     const yaw=me?view.yaw:-.62+Math.sin(elapsed*.15)*.08;
     const pitch=me?view.pitch:-.23;
     const motion=!view.reduceMotion;
@@ -129,7 +136,7 @@ export async function createWorld(canvas){
       ctx.strokeStyle=color;ctx.lineWidth=Math.max(1,rad*.12);ctx.stroke();
     };
     ctx.globalCompositeOperation='lighter';
-    ambient(ctx,r,elapsed,scale,halo);
+    environment(ctx,r,elapsed,scale,halo);
     for(const a of anchors){
       const p=screen(a.x,a.y,a.z);
       if(!p)continue;
@@ -202,7 +209,9 @@ export async function createWorld(canvas){
     effects(ctx,r,state,id,view,pilots,dt,elapsed,scale,halo,fresh,tip);
     ctx.globalCompositeOperation='source-over';
     if(tip){
-      shadeGun(view.weapon,kick,eye,yaw,lighting.sample(eye));
+      const reflected=lighting.sample(eye);
+      if(industrial)reflected[0]+=Math.max(0,1-Math.hypot(eye.x,eye.z)/17)*123;
+      shadeGun(view.weapon,kick,eye,yaw,reflected);
       kit.style.transform='translate3d('+sway*100+'vh,'+(hit*4.4+Math.abs(sway)*100)+'vh,0) rotate('+(-hit*1.6)+'deg)';
     }
     // Wide soft light from a downsampled copy. The HUD is composited afterward.

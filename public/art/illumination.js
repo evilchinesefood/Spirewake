@@ -74,7 +74,7 @@ const limbs=[
   ['arm0','fore0',.135],['arm1','fore1',.135],['fore0','hand0',.115],['fore1','hand1',.115],
   ['thigh0','shin0',.126],['thigh1','shin1',.126],['shin0','foot0',.098],['shin1','foot1',.098]
 ];
-function cast(r,pilot){
+function cast(r,pilot,floorY){
   const base=pilot.group.position;
   const floor=floorY(base.x,base.z,base.y,.34);
   const h=base.y-floor;
@@ -124,7 +124,7 @@ function cast(r,pilot){
   if(!far)for(const [a,b,radius] of limbs) capsule(project(a),project(b),radius+.028*h,shade);
 }
 
-export function lightField(){
+export function lightField(surface=floorY){
   let round,last=-1,time=-1;
   const lights=[],marks=[],bursts=[],life=new Map();
   function add(x,y,z,radius,color,gain){
@@ -221,5 +221,5 @@ export function lightField(){
     }
     return [Math.min(235,red),Math.min(215,green),Math.min(245,blue)];
   }
-  return {update,sample,cast};
+  return {update,sample,cast:(r,p)=>cast(r,p,surface)};
 }

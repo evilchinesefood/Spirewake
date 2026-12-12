@@ -90,7 +90,8 @@ export function fastEffects(){
     if(round!==state.round||local!==id||state.time<clock)reset();
     round=state.round;clock=state.time;local=id;
     const {eye,cx,cy,f,height:h}=r.view;
-    const low=scale<.7,cap=low?80:pool.length;
+    const low=scale<.7,cap=scale<=.5&&state.map==='reactor'?56:low?80:pool.length;
+    if(slot>=cap)slot=0;
     const unit=Math.max(.7,h/440),thin=unit*.88;
     const project=p=>r.screen(p.x,p.y,p.z);
     // Burst centers can be inside decorative trim just in front of the
@@ -167,7 +168,7 @@ export function fastEffects(){
       const at=own?body:rig.group.position;
       if((last&&!last.alive&&p.alive)||(!last&&state.countdown&&p.alive)){
         const base={x:at.x,y:at.y+.06,z:at.z};
-        const tone=team[p.team];
+        const tone=state.mode==='dm'?(own?gold:team[0]):team[p.team];
         pulse(base,tone,.84,.55,1.95);
         pulse(base,tone,1.2,.42);
         scatter(base,tone,42,3.3,4.2,5);

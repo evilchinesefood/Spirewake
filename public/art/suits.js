@@ -8,7 +8,7 @@ export const frames=[
   {name:'Jackal',width:1,hip:.877,neck:.486,thigh:.425,calf:.421},
 ];
 // Both four-player teams field all three classes. The fourth seat varies.
-export const styleFor=id=>[0,1,2,1,0,1,2,2][id%8];
+export {styleFor} from '../../shared/rules.js';
 
 const up=new Vector3(0,1,0);
 const memo=new Map();

@@ -1,7 +1,7 @@
 // Persistent impact decals. Project onto the collision faces and deck strips,
 // never onto a camera-facing quad or the animated character meshes.
 import * as T from 'three';
-import {terrainStrips,groundY,walls} from '../../shared/arena.js';
+import {arenaFor} from '../../shared/arena.js';
 
 const slots=40, vertices=48;
 const clamp=x=>Math.max(0,Math.min(1,x));
@@ -44,7 +44,7 @@ function burnMap(){
 
 // A concussive blast can scorch a nearby surface even without a direct hit.
 // Rays need near-exact contact. A solid ray may also have hit a moving target.
-function surface(x,y,z,range){
+function surface(x,y,z,range,{walls,groundY}){
   let face=null,dist=Infinity;
   const ground=groundY(x,z);
   if(Math.abs(y-ground)<=range)dist=Math.abs(y-ground);
@@ -81,7 +81,8 @@ function clip(poly,bound,sign){
   return result;
 }
 
-export function groundEffects(scene){
+export function groundEffects(scene,layout=arenaFor()){
+  const {terrainStrips}=layout;
   let cursor=0;
   const geometry=new T.BufferGeometry();
   const attr=(name,k)=>{
@@ -134,7 +135,7 @@ export function groundEffects(scene){
     const combo=e.kind==='combo';
     if(ray?!e.solid:!combo&&e.kind!=='blast')return;
     const range=ray?.024:combo?1.95:e.orb?.52:1.25;
-    const hit=surface(ray?e.ex:e.x,ray?e.ey:e.y,ray?e.ez:e.z,range);
+    const hit=surface(ray?e.ex:e.x,ray?e.ey:e.y,ray?e.ez:e.z,range,layout);
     if(!hit)return;
     const {face,pos,dist}=hit;
     const u=face?.u||'x',v=face?.v||'z';

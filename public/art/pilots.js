@@ -43,8 +43,8 @@ function skin(model,lod,lit){
   return g;
 }
 
-export function makePilot(id,team){
-  const model=newRig(id,team);
+export function makePilot(id,team,style){
+  const model=newRig(id,team,style);
   const skeleton=new T.Skeleton(Object.values(model.joints));
   model.levels=[1,2,3].map(lod=>[false,true].map(lit=>{
     const suit=new T.SkinnedMesh(skin(model,lod,lit),lit?radiant:armor);

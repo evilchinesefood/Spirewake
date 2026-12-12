@@ -24,7 +24,7 @@ export class Predictor {
     this.time = time;
   }
 
-  predict(player, serverTime, now) {
+  predict(player, serverTime, now, arena) {
     if (!this.base && !this.history.length) return player;
     const body = {...player};
     let clock = Math.max(now - 160, Math.min(this.time, this.history[0]?.time ?? now));
@@ -35,7 +35,7 @@ export class Predictor {
         clock += step;
         serverTime += step / 1000;
         if (held) {
-          move(body, held, serverTime, step / 1000);
+          move(body, held, serverTime, step / 1000, arena);
           held.jump = false;
           held.dodge = null;
         }

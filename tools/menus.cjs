@@ -11,6 +11,7 @@ async function check(page) {
   const click=s=>page.click(s);
   const visible=s=>page.waitForSelector(s,{state:'visible'});
   const active=()=>page.evaluate(()=>document.activeElement.id||document.activeElement.textContent.trim());
+  const selection=()=>page.locator('#setup .choices [aria-pressed=true]').allTextContents();
   const menu=s=>click('#lobby button[data-page='+s+']');
   await page.addInitScript(()=>{
     const pad={connected:true,mapping:'standard',axes:[0,0,0,0],buttons:Array.from({length:17},()=>({pressed:false,value:0}))};
@@ -42,6 +43,15 @@ async function check(page) {
   assert.equal(await active(),'play');
   await key('ArrowDown');await key('Enter');
   await visible('#setup');
+  assert.equal(await active(),'callsign');
+  assert.deepEqual(await selection(),['Bastion','Twin Spire','Capture the Flag']);
+  await key('ArrowDown');await key('ArrowRight');
+  assert.equal(await active(),'Wraith');
+  await key('ArrowDown');await key('ArrowLeft');
+  assert.equal(await active(),'The Reactor');
+  await click('[data-mode=tdm]');
+  assert.match(await page.innerText('#mode-info'),/40 frags.*6 min/);
+  assert.deepEqual(await selection(),['Wraith','The Reactor','Team Deathmatch']);
   await page.fill('#room','!');
   await click('#join');
   assert.ok((await page.innerText('#lobby-feedback')).includes('3'));
@@ -76,6 +86,10 @@ async function check(page) {
   await page.reload();
   await visible('#play:enabled');
   assert.equal(await page.inputValue('#callsign'),'Magnet');
+  assert.deepEqual(await selection(),['Wraith','The Reactor','Team Deathmatch']);
+  assert.equal(await page.textContent('#profile-style'),'Wraith');
+  assert.equal(await page.getAttribute('#arena-title','aria-label'),'The Reactor');
+  assert.equal(await page.textContent('#lobby-mode'),'Team Deathmatch');
   await menu('settings');
   assert.equal(await page.inputValue('#sensitivity'),'105');
   assert.equal(await page.inputValue('#volume'),'95');
@@ -87,6 +101,13 @@ async function check(page) {
   await pad(0);await visible('dialog');
   await pad(2);await pad(0);await pad(9);
   assert.equal(await page.inputValue('#callsign'),'MagneA');
+  await pad(13);await pad(15);
+  await pad(13);await pad(15);
+  await pad(13);await pad(14);
+  assert.deepEqual(await selection(),['Jackal','Twin Spire','Deathmatch']);
+  await pad(14);
+  assert.deepEqual(await selection(),['Jackal','Twin Spire','Capture the Flag']);
+  console.log('Arena, mode and suit selection, reload and controller changes passed');
   await pad(1);
   await pad(13);await pad(0);
   await visible('#settings');await pad(15);
@@ -104,6 +125,9 @@ async function check(page) {
   await page.evaluate(()=>{controller.buttons[8].pressed=false;});
   await visible('#hud');
   await pad(9);await visible('#pause');
+  assert.equal(await page.textContent('#pause-style'),'Jackal');
+  assert.equal(await page.textContent('#pause-map'),'Twin Spire');
+  assert.equal(await page.textContent('#pause-mode'),'Capture the Flag');
   await pad(13);await pad(0);
   await visible('#scores');await pad(1);
   await visible('#pause');

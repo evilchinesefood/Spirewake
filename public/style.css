@@ -35,13 +35,12 @@ body:is([data-screen=playing],[data-screen=results],[data-board]) :is(#backdrop,
 .bar,footer,.brand,.subtitle,#live,.pair,.code,.setting-foot,#hints,.kicker,.board-end,.team-score,#gear,.health,.weapon-slots,.equipped{display:flex;align-items:center}
 .bar,footer,.setting-foot,.board-end{justify-content:space-between}
 .bar,footer{flex:none}
-.brand,.kicker,.subtitle,#live,footer,.back,.setting-foot,.code button,label,.group,.map,#saved,.room,.board-end{font-family:var(--type);font-weight:600;letter-spacing:.095em;text-transform:uppercase}
+.brand,.kicker,.subtitle,#live,footer,.back,.setting-foot,.code button,label,.group,#saved,.room,.board-end{font-family:var(--type);font-weight:600;letter-spacing:.095em;text-transform:uppercase}
 .brand{font-weight:700;gap:.55em;letter-spacing:.14em;font-size:1.12em}
 .brand svg{width:2.06em;height:1.85em;color:var(--hot);margin-right:.22em}
 .brand b{color:var(--amber)}
 #profile,#live{padding:.52em .9em;background:#0c0c0edb;border-left:2px solid var(--hot);gap:.75em}
 #profile span{max-width:20ch;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#profile svg:first-child{color:var(--amber)}
 #profile svg:last-child{margin-left:1em;width:.95em;color:var(--mute)}
 #live i{width:.52em;height:.52em;background:var(--hot);box-shadow:0 0 .65em var(--hot);border-radius:50%}
 #pause-timer{padding-left:.72em;border-left:1px solid var(--line);font-variant-numeric:tabular-nums}
@@ -49,7 +48,7 @@ body:is([data-screen=playing],[data-screen=results],[data-board]) :is(#backdrop,
 #pages>section,.board{animation:enter .2s ease-out both}
 @keyframes enter{from{opacity:0;translate:-1.2em 0}to{opacity:1;translate:0 0}}
 #lobby,#pause{width:min(100%,23em)}
-h1,h2,.map strong{font:900 1em/.85 var(--type);text-transform:uppercase;transform:skewX(-10deg);letter-spacing:-.03em}
+h1,h2{font:900 1em/.85 var(--type);text-transform:uppercase;transform:skewX(-10deg);letter-spacing:-.03em}
 h1{font-size:clamp(74px,min(11.3vw,17.6vh),270px);line-height:.77;letter-spacing:-.03em;margin-left:.022em;width:max-content;padding:.04em .12em .11em .025em;transform:skewX(-10deg) scaleX(1.16);transform-origin:0 0;mask-image:url(art/wear.svg)}
 h1 span{display:block}
 h1 i,.group::before,.subtitle i{display:inline-block;transform:skewX(-16deg);background:repeating-linear-gradient(90deg,var(--hot) 0 22%,transparent 22% 38%)}
@@ -85,10 +84,7 @@ h2{font-size:clamp(40px,min(5.6vw,8vh),125px);margin:.25em 0 .4em;width:max-cont
 .sheet{width:min(100%,35em)}
 .back{font-size:.94em;color:#d8d6d2;padding:.25em .15em;gap:.5em}
 .back:hover{transform:translateX(-3px)}
-.map{background:linear-gradient(90deg,#0e1015ee,#0b0c0f4d),url(art/arena-preview.jpg) center 52%/cover;display:grid;align-content:end;gap:.38em;height:clamp(110px,18vh,265px);border-left:3px solid var(--hot);padding:1.25em;clip-path:var(--cut)}
-.map strong{font-size:2.65em;letter-spacing:.01em}
-.map span,#room-hint,.notes,#controls p{font:600 1em/1.35 Barlow,sans-serif;letter-spacing:normal;text-transform:none}
-.map span{color:#efedec}
+#room-hint,.notes,#controls p{font:600 1em/1.35 Barlow,sans-serif;letter-spacing:normal;text-transform:none}
 label{display:block;color:#ddd9d4;margin:1em 0 .43em;font-size:.95em}
 .code,.pair{gap:.64em}
 .code button{white-space:nowrap;align-self:stretch;background:#2b2929;padding:0 1.12em;letter-spacing:.04em}
@@ -131,6 +127,7 @@ dialog button:focus{color:#16100c;background:var(--amber)}
 dialog p{font-size:.86em;margin-top:1em}
 
 /* Live standings and round summary */
+#loading-arena{position:fixed;inset:0;z-index:10;display:grid;place-items:center;background:#0b0b0e;color:var(--amber);font:700 1.8em var(--type);text-transform:uppercase;letter-spacing:.08em}
 .red{--team:var(--red)}
 .blue{--team:var(--blue)}
 #scores{background:radial-gradient(ellipse,#08090ac9,#050609ee);backdrop-filter:blur(6px);display:grid;align-items:safe center;overflow:auto;padding:5vh 5vw}
@@ -145,7 +142,22 @@ dialog p{font-size:.86em;margin-top:1em}
 .board th{color:#c2bfbe;background:#202125a1}
 .board th:first-child,.board td:first-child{width:52%;text-align:left;padding-left:1.35em}
 .board td:first-child{overflow:hidden;white-space:nowrap}
-.board td span{display:inline-block;vertical-align:middle;text-overflow:ellipsis;overflow:hidden;max-width:calc(100% - 3.5em)}
+.board td span{display:inline-block;vertical-align:middle;text-overflow:ellipsis;overflow:hidden;max-width:calc(100% - 6em)}
+.board td img{vertical-align:middle;width:2em;height:2em;margin:-.47em .62em -.47em 0;object-fit:cover}
+body[data-match=dm] .board{max-width:47em}
+body[data-match=dm] .teams{grid-template-columns:1fr}
+body[data-match=dm] .board td span{max-width:calc(100% - 8em)}
+body[data-match=dm] .board td{padding-block:min(1.23vh,.81em)}
+body[data-match=dm] .board td img{margin-left:.47em}
+@media(max-height:590px){
+  body[data-match=dm] #scores{padding-block:2vh}
+  body[data-match=dm] .board{font-size:min(2.7vh,1em)}
+  body[data-match=dm] .board-team header{font-size:1.23em}
+}
+@media(max-width:560px){
+  .board th:first-child,.board td:first-child{padding-left:.54em}
+  .board td img{width:1.68em;height:1.68em}
+}
 .board .self{background:#ff992616;box-shadow:inset 3px 0 var(--amber);color:#ffb351}
 .board small{font:700 .76em var(--type);color:#ceccca;background:#373839;padding:.09em .48em;margin-left:.75em;vertical-align:middle;letter-spacing:.07em}
 .board .self small{background:var(--amber);color:#170e07}
@@ -206,7 +218,9 @@ body:has(#count:not(:empty)) #callout{visibility:hidden}
 #vitals{left:var(--side);border-left:.21em solid var(--team);min-width:11.75em}
 .health{gap:.62em}
 .health strong{font:900 3.08em/.97 var(--type);letter-spacing:-.026em}
-.health-mark{font:700 2em/1 Arial;color:var(--team)}
+#pilot-badge{width:2.9em;height:2.9em;object-fit:cover;clip-path:var(--cut);background:linear-gradient(145deg,color-mix(in srgb,var(--team) 45%,transparent),transparent)}
+.solo,body[data-match=dm] .team-score.red,body[data-match=dm] .board-team.red{--team:var(--amber)}
+body[data-match=dm] .team-score.blue{--team:var(--red)}
 .health div{display:grid;gap:.26em}
 .health b{font-size:.9em}
 #allegiance{font-size:.77em;color:var(--team)}
@@ -262,7 +276,6 @@ h1 i{margin-left:.17em}
   .action{height:37px;font-size:1.12em}
   nav{margin-top:15px}
   .sheet h2{font-size:2.43em}
-  .map{height:96px;padding:.84em}
   #controls td,#controls th{padding-block:.33em}
   .option{padding-block:.17em;min-height:2em}
   #settings .group{margin:.36em 0 .26em}
@@ -348,7 +361,6 @@ h1 i{margin-left:.17em}
   .action{height:32px}
   .subtitle{margin-top:.12em}
   #pause h2{margin:.18em 0}
-  .map{height:82px;padding:.6em}
   #room-hint{margin-top:.2em}
   #gear{top:2vh}
   #feed{top:6vh}

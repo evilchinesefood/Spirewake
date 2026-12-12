@@ -1,3 +1,5 @@
+import {reactorLayout} from './reactor.js';
+
 // Each row describes one slice of the asteroid: Z, outer edge, central gap, height.
 const profile = [
   [0, 14.7, 5.4, 3.8],
@@ -86,7 +88,7 @@ export const at = (origin, dir, t) => ({
   x: origin.x + dir.x * t, y: origin.y + dir.y * t, z: origin.z + dir.z * t,
 });
 
-export function worldHit(origin, dir, limit) {
+function intersect({walls,groundY},origin,dir,limit){
   let distance = Infinity;
   for (const wall of walls) distance = Math.min(distance, rayBox(origin, dir, limit, wall));
   // Terrain is piecewise linear. Sample short flight segments too, including their endpoints.
@@ -110,11 +112,11 @@ export function worldHit(origin, dir, limit) {
   return distance;
 }
 
-export function visible(a, b) {
+function lineOfSight(arena,a,b){
   const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
   const distance = Math.hypot(dx, dy, dz);
   if (distance < 0.15) return true;
-  return worldHit(a, {x: dx / distance, y: dy / distance, z: dz / distance}, distance - 0.12) === Infinity;
+  return intersect(arena,a, {x: dx / distance, y: dy / distance, z: dz / distance}, distance - 0.12) === Infinity;
 }
 
 function profileAt(z) {
@@ -155,3 +157,21 @@ export function laneX(z, side) {
   if (az >= 33) return 0;
   return side * (az >= 20 ? 7 * (33 - az) / 13 : 7 + 3 * (20 - az) / 20);
 }
+
+// No global current map. Multiple rooms may be simulating on different
+// arenas in a single server tick, and old snapshots default to Twin Spire.
+function configure(layout){
+  layout.worldHit=(origin,dir,limit)=>intersect(layout,origin,dir,limit);
+  layout.visible=(a,b)=>lineOfSight(layout,a,b);
+  return layout;
+}
+const teamSpawns=[1,-1].flatMap(sign=>[-8.9,8.9,-2.6,3.2].map((x,i)=>({
+  x:sign*x,y:0,z:sign*[34.8,35.5,33.7,34][i],yaw:sign===1?0:Math.PI,
+})));
+const dmSpawns=[1,-1].flatMap(sign=>[[-9,35],[6,28],[0,46,9],[-9,15],[10,5],[14,25,4.6]].map(
+  ([x,z,y])=>({x:sign*x,y:y??groundY(x,z),z:sign*z,yaw:sign===1?0:Math.PI})));
+const spire=configure({id:'spire',groundY,floorY,terrainStrips,walls,baseWalls,platforms,anchors,
+  stands,pads,perchY,supplies,killY:-11,teamSpawns,dmSpawns});
+const reactor=configure(reactorLayout);
+export const arenaFor=key=>key==='reactor'?reactor:spire;
+export const {worldHit,visible}=spire;

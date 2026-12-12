@@ -43,8 +43,7 @@ function serveFile(request, response, file, size) {
 }
 
 function publicFile(pathname) {
-  if (pathname === '/shared/movement.js') return resolve(root, 'shared/movement.js');
-  if (pathname === '/shared/arena.js') return resolve(root, 'shared/arena.js');
+  if (/^\/shared\/[a-z0-9-]+\.js$/i.test(pathname)) return resolve(root, '.' + pathname);
   if (pathname === '/vendor/three.module.js') return resolve(vendorDir, 'three.module.js');
   if (pathname === '/vendor/three.core.js') return resolve(vendorDir, 'three.core.js');
   const path = resolve(publicDir, '.' + (pathname === '/' ? '/index.html' : pathname));
@@ -116,10 +115,15 @@ export function createGameServer({host = '127.0.0.1'} = {}) {
       if (!/^[A-Z0-9-]{3,24}$/.test(code)) return reject('Invalid room code.');
       let room = rooms.get(code);
       if (!room) {
-        room = {match: new Match(), clients: new Map()};
+        // Only the creator chooses these settings. Joining by a bare code
+        // or an outdated invite always uses the room's authoritative rules.
+        const map = url.searchParams.get('map');
+        const mode = url.searchParams.get('mode');
+        room = {match: new Match(undefined, {map, mode}), clients: new Map()};
         rooms.set(code, room);
       }
-      const id = room.match.join(name);
+      const style = url.searchParams.get('style');
+      const id = room.match.join(name, /^[0-9]$/.test(style) ? Number(style) : undefined);
       if (id === null) return reject('Room full. All eight seats are taken.');
       room.clients.set(peer, id);
       if (!pump) {
@@ -180,9 +184,9 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
   const host = process.argv.includes('--lan') ? '0.0.0.0' : '127.0.0.1';
   const port = Number(process.env.PORT ?? 4178);
   const game = createGameServer({host});
-  game.on('error', error => { console.error('Could not start Twin Spire CTF:', error.message); process.exitCode = 1; });
+  game.on('error', error => { console.error('Could not start Unreal Quake 2026:', error.message); process.exitCode = 1; });
   game.listen(port, host, () => {
-    console.log('Play Twin Spire CTF at http://127.0.0.1:' + port);
+    console.log('Play Unreal Quake 2026 at http://127.0.0.1:' + port);
     if (host === '0.0.0.0') console.log('Same-network players can open', lanAddress(port));
   });
 }

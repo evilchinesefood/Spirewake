@@ -1,4 +1,4 @@
-import { visible, worldHit, rayBox, at } from '../shared/arena.js';
+import { rayBox, at } from '../shared/arena.js';
 import { bodyHeight, radius } from '../shared/movement.js';
 
 export const eyeHeight = 1.55;
@@ -10,12 +10,12 @@ const shotKinds = {
   combo: {radius: 8, damage: 160},
 };
 
-function trace(match, origin, dir, range, team, canCombo) {
-  let distance = Math.min(range, worldHit(origin, dir, range));
+function trace(match, origin, dir, range, owner, canCombo) {
+  let distance = Math.min(range, match.arena.worldHit(origin, dir, range));
   let hit = null;
   let solid = distance < range;
   for (const p of match.players) {
-    if (!p.alive || p.team === team) continue;
+    if (!p.alive || !match.enemies(p, owner)) continue;
     const t = rayBox(origin, dir, distance, {
       x0: p.x - radius, x1: p.x + radius, z0: p.z - radius, z1: p.z + radius,
       y0: p.y, y1: p.y + bodyHeight,
@@ -50,10 +50,11 @@ function explode(match, owner, center, kind, direct) {
   const burst = effect(match, kind === 'combo' ? 'combo' : 'blast', owner, center);
   if (kind === 'orb') burst.orb = true;
   for (const p of match.players) {
-    if (!p.alive || (p.team === owner.team && p.id !== owner.id)) continue;
+    if (match.phase !== 'playing') break;
+    if (!p.alive || (p !== owner && !match.enemies(p, owner))) continue;
     const middle = {x: p.x, y: p.y + 0.9, z: p.z};
     const distance = Math.hypot(center.x - middle.x, center.y - middle.y, center.z - middle.z);
-    if (p !== direct && (distance >= spec.radius || !visible(center, middle))) continue;
+    if (p !== direct && (distance >= spec.radius || !match.arena.visible(center, middle))) continue;
     const amount = p === direct ? spec.damage : Math.round(spec.damage * (1 - distance / spec.radius));
     // Blast impulse also makes a deliberate self-launch possible.
     const force = amount * (p === owner ? .135 : .075) / Math.max(.6, distance);
@@ -72,7 +73,7 @@ export function fireWeapon(match, p, alt) {
   const dir = {x: -Math.sin(p.yaw) * cp, y: Math.sin(p.pitch), z: -Math.cos(p.yaw) * cp};
   if (p.weapon === 1 || (p.weapon === 2 && !alt)) {
     const isShock = p.weapon === 2;
-    const shot = trace(match, start, dir, 135, p.team, isShock);
+    const shot = trace(match, start, dir, 135, p, isShock);
     effect(match, isShock ? 'beam' : 'sniper', p, start, shot.point, shot.solid);
     if (shot.orb) {
       match.projectiles.splice(match.projectiles.indexOf(shot.orb), 1);
@@ -106,7 +107,8 @@ export function stepProjectiles(match, dt) {
   const flying = [];
   for (const q of match.projectiles) {
     const spec = shotKinds[q.kind];
-    const shot = trace(match, q, q.dir, spec.speed * dt, q.team, false);
+    if (match.phase !== 'playing') break;
+    const shot = trace(match, q, q.dir, spec.speed * dt, match.players[q.owner], false);
     if (shot.solid) {
       // Offset the detonation to the near side of the struck surface for splash visibility.
       const center = at(shot.point, q.dir, -0.08);

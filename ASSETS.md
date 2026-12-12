@@ -1,6 +1,18 @@
-# Twin Spire graphics credits
+# Unreal Quake 2026 graphics credits
 
 This inventory covers the graphics pass on top of `fc5e28b`. All new meshes were built in the project. The six externally sourced files are surface scans from Poly Haven. The game loads local copies and needs no external asset service.
+
+## The Reactor and match setup
+
+| Status | Asset | Source and usage |
+|---|---|---|
+| Created | Reactor collision and play space | `shared/reactor.js` defines the original furnace, coolant trench, lofts, baffles, stacked routes, lifts and pickup locations |
+| Created | Reactor High scenery and effects | `public/art/reactor-high.js` and `reactor-high-fx.js` build the assembly, molten surfaces, machinery, signage, lights and particles. They reuse the project materials and CC0 scans credited below |
+| Created | Reactor Fast scenery and effects | `public/art/reactor-fast.js` builds and textures the room using original procedures and existing game textures |
+| Created | Six team badges and three suit portraits | `public/art/baked/pilot{0,1,2}-{0,1}.webp` and `pilot{0,1,2}.webp` are original renders of the [Ironbound models](CHARACTERS.md) using `tools/portraits.cjs` |
+| Created | Map cards and Reactor lobby backdrop | `public/art/baked/map-spire.webp` and `map-reactor.webp` are captures of the two project arenas in High mode |
+
+This update adds no external assets. Existing font and sound credits are in the [README](README.md) and [audio inventory](CREDITS.md).
 
 ## Sourced material
 

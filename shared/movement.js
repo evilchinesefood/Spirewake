@@ -1,4 +1,4 @@
-import { pads, perchY, floorY, walls, anchors, visible } from './arena.js';
+import { arenaFor } from './arena.js';
 
 export const bodyHeight = 1.85;
 export const radius = 0.44;
@@ -6,7 +6,7 @@ export const runSpeed = 14.2;
 export const dashCooldown = .87;
 export const dodges = {forward: [1, 0], back: [-1, 0], left: [0, -1], right: [0, 1]};
 
-function blocked(x, y, z) {
+function blocked(walls,x,y,z) {
   return walls.some(w => y + bodyHeight > w.y0 + 0.001 && y < w.y1 - 0.001 &&
     x > w.x0 - radius && x < w.x1 + radius && z > w.z0 - radius && z < w.z1 + radius);
 }
@@ -32,7 +32,7 @@ function accelerate(p, dx, dz, dt) {
 }
 
 // Magnetic assistance selects only visible beacons near the reticle.
-export function hookTarget(p, yaw, pitch) {
+export function hookTarget(p, yaw, pitch, {anchors,visible}=arenaFor()) {
   const eye = {x:p.x, y:p.y+1.55, z:p.z};
   const cp = Math.cos(pitch);
   let best = null, threshold = .956;
@@ -49,7 +49,7 @@ export function hookTarget(p, yaw, pitch) {
   return best;
 }
 
-function wallNormal(p) {
+function wallNormal(p,walls) {
   for (const w of walls) {
     if (p.y >= w.y1 || p.y+bodyHeight <= w.y0) continue;
     const x = p.x-Math.max(w.x0,Math.min(w.x1,p.x));
@@ -60,10 +60,10 @@ function wallNormal(p) {
   return null;
 }
 
-function traverse(p, control, now, dt) {
+function traverse(p, control, now, dt, arena) {
   if (!control.grapple || control.jump || control.dodge) p.hook = null;
   else if (!p.hook && p.hookReady <= now && !p.hookHeld) {
-    p.hook = hookTarget(p,p.yaw,p.pitch);
+    p.hook = hookTarget(p,p.yaw,p.pitch,arena);
     if (p.hook) {
       p.hookReady = now+1.65;
       p.hookUntil = now+1.4;
@@ -74,7 +74,7 @@ function traverse(p, control, now, dt) {
   if (p.hook) {
     const dx=p.hook.x-p.x, dy=p.hook.y-p.y-1.1, dz=p.hook.z-p.z;
     const d=Math.hypot(dx,dy,dz);
-    if (d<1.7 || now>=p.hookUntil || !visible({x:p.x,y:p.y+1.55,z:p.z},p.hook)) {
+    if (d<1.7 || now>=p.hookUntil || !arena.visible({x:p.x,y:p.y+1.55,z:p.z},p.hook)) {
       p.hook=null;
       if(d<1.7) { p.vx*=.18; p.vz*=.18; p.vy=0; }
     } else {
@@ -98,7 +98,8 @@ function traverse(p, control, now, dt) {
 }
 
 // Shared by the authoritative server and the local camera's short prediction window.
-export function move(p, control, now, dt) {
+export function move(p, control, now, dt, arena=arenaFor()) {
+  const {floorY,walls,pads,perchY}=arena;
   const {yaw, pitch, weapon} = control;
   Object.assign(p, {yaw, pitch, weapon});
   const sin = Math.sin(yaw), cos = Math.cos(yaw);
@@ -106,7 +107,7 @@ export function move(p, control, now, dt) {
   const dx = scale * (-control.forward * sin + control.strafe * cos);
   const dz = scale * (-control.forward * cos - control.strafe * sin);
   if (p.grounded) p.graceUntil = now + .08;
-  const wall = control.jump && !p.grounded && now >= p.wallReady && wallNormal(p);
+  const wall = control.jump && !p.grounded && now >= p.wallReady && wallNormal(p,walls);
   if (wall) {
     const tangent = p.vx*wall[1]-p.vz*wall[0];
     p.vx=wall[0]*16+wall[1]*tangent*.65;
@@ -136,26 +137,27 @@ export function move(p, control, now, dt) {
     p.nextDodge = now + dashCooldown;
   }
   if (now >= p.dodgeUntil) accelerate(p, dx, dz, dt);
-  traverse(p,control,now,dt);
+  traverse(p,control,now,dt,arena);
   const x = p.x + p.vx * dt;
-  if (!blocked(x, p.y, p.z)) p.x = x;
+  if (!blocked(walls,x, p.y, p.z)) p.x = x;
   else p.vx = 0;
   const z = p.z + p.vz * dt;
-  if (!blocked(p.x, p.y, z)) p.z = z;
+  if (!blocked(walls,p.x, p.y, z)) p.z = z;
   else p.vz = 0;
   const floor = floorY(p.x, p.z, p.y, radius);
   p.vy -= 23 * dt;
   const y = p.y + p.vy * dt;
   if (p.y >= floor - 0.28 && (y <= floor || p.grounded && floor >= p.y - 0.28)) {
     p.y = floor; p.vy = 0; p.grounded = true; p.airJump = true; p.airDash = true;
-  } else if (p.vy > 0 && blocked(p.x, y, p.z)) {
+  } else if (p.vy > 0 && blocked(walls,p.x, y, p.z)) {
     p.vy = 0; p.grounded = false;
   } else {
     p.y = y; p.grounded = false;
   }
-  if (p.grounded && p.padReady <= now && pads.some(pad =>
-    Math.abs(p.y - pad.y) < 0.5 && Math.hypot(p.x - pad.x, p.z - pad.z) < 1.25)) {
-    p.y = perchY;
+  const lift = p.grounded && p.padReady <= now && pads.find(pad =>
+    Math.abs(p.y - pad.y) < 0.5 && Math.hypot(p.x - pad.x, p.z - pad.z) < 1.25);
+  if (lift) {
+    p.y = lift.toY ?? perchY;
     p.vy = 0;
     p.padReady = now + 0.8;
   }

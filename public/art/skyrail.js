@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {platforms, anchors, supplies} from '../../shared/arena.js';
+import {arenaFor} from '../../shared/arena.js';
 import {box, cyl, mesh, glow, finish, batch, strut, seeded, teamColors} from './mesh.js';
 import {structure} from './foundry.js';
 import {weapon,medkit} from './figures.js';
@@ -13,9 +13,10 @@ const ring=new T.TorusGeometry(.63,.048,10,52);
 const wire=new T.CylinderGeometry(.036,.036,1,6);
 const up=new T.Vector3(0,1,0);
 
-function causeways(scene) {
+function causeways(scene,layout) {
+  const {platforms,supplies}=layout;
   const g=new T.Group();
-  for(const w of platforms) {
+  if(layout.id==='spire')for(const w of platforms) {
     const {x,y,z}=w, width=w.x1-w.x0, length=w.z1-w.z0;
     box(g,x,y-.38,z,width,.48,length,dark);
     box(g,x,y-.14,z,width,.095,length,gold,true);
@@ -148,8 +149,9 @@ function pulses(scene){
 
 }
 
-export function skyrail(arena,scene,lights){
-  causeways(arena);
+export function skyrail(arena,scene,lights,layout=arenaFor()){
+  const {anchors,supplies}=layout;
+  causeways(arena,layout);
   const fx=particles(scene),wake=pulses(scene);
   const markers=anchors.map(a=>{
     const g=new T.Group();
@@ -239,7 +241,7 @@ export function skyrail(arena,scene,lights){
         const p=own?(view.body||player):player;
         const prior=previous.get(p.id);
         const body=own?p:model.group.position;
-        const team=teamColors[p.team].signal;
+        const team=state.mode==='dm'?(own?0xff9c38:teamColors[0].signal):teamColors[p.team].signal;
         foot.copy(body);foot.y+=.12;
         const first=!prior&&state.countdown>0;
         if(p.alive && (first || prior&&!prior.alive)){

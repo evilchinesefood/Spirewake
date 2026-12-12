@@ -83,8 +83,9 @@ export function squad(){
     for(const p of state.players){
       if(p.id===id)continue;
       let pilot=rigs.get(p.id);
-      if(!pilot||pilot.team!==p.team){
-        pilot=newRig(p.id,p.team);rigs.set(p.id,pilot);
+      const team=state.mode==='dm'?0:p.team;
+      if(!pilot||pilot.team!==team||p.style!=null&&pilot.style!==p.style){
+        pilot=newRig(p.id,team,p.style);rigs.set(p.id,pilot);
       }
       pose(pilot,p,state,dt);
       if(!pilot.group.visible)continue;
@@ -100,11 +101,16 @@ export function squad(){
       // Avoid forcing the heaviest mesh when the adaptive buffer has
       // already shrunk. Retain full detail for a close scope inspection.
       const budget=cy<185&&f<cy*2;
-      const lod=k<22?0:k<57?1:k<131||budget?2:3;
+      const tight=state.map==='reactor'&&cy<=113&&budget;
+      const lod=k<(tight?32:22)?0:k<(tight?76:57)?1:k<131||budget?2:3;
       const tint=lighting.sample({x:pos.x,y:pos.y+1.28,z:pos.z});
+      if(state.map==='reactor'){
+        const heat=Math.max(0,1-Math.hypot(pos.x,pos.z)/16);
+        tint[0]+=heat*122;tint[1]+=heat*38;
+      }
       const inside=Math.abs(pos.z)>37&&Math.abs(pos.x)<8&&pos.y<8;
       tint[0]+=inside?60:4;tint[1]+=inside?22:6;tint[2]+=inside?4:20;
-      for(const mesh of suitMeshes(pilot.style,p.team,lod)){
+      for(const mesh of suitMeshes(pilot.style,pilot.team,lod)){
         let joint=pilot.joints[mesh.joint];
         if(!joint){
           if(mesh.joint!=='gun'+pilot.weapon)continue;

@@ -2,6 +2,13 @@
 export function lineFor(call, player) {
   if (call.player != null && call.player !== player.id) return null;
   if (call.flag != null) return (call.flag === player.team ? 'our' : 'their') + call.kind;
+  if (call.leader != null) {
+    if (call.kind === 'result') return call.leader === player.id ? 'win' : 'loss';
+    if (call.kind === 'leadChange') {
+      if (call.leader === player.id) return 'lead';
+      return call.overtaken.includes(player.id) ? 'behind' : null;
+    }
+  }
   if (call.kind === 'leadChange') return call.team === player.team ? 'lead' : 'behind';
   if (call.kind === 'result') return call.team === player.team ? 'win' : 'loss';
   return call.kind;

@@ -127,7 +127,7 @@ export function createMenus(values,actions) {
     const lines=pad ? [['D-pad','Navigate'],['A','Select'],['B','Back']] :
       [['↑ ↓','Navigate'],['Enter','Select'],['Esc','Back']];
     if (page==='setup' && pad) lines.push(['Menu','Play']);
-    if (page==='settings') lines[0]=[pad?'D-pad':'↑ ↓  ← →','Adjust'];
+    if (page==='settings'||page==='setup') lines[0]=[pad?'D-pad':'↑ ↓  ← →','Adjust'];
     if (mode==='lobby'&&!page) lines.pop();
     $('hints').innerHTML=lines.map(([key,label])=>'<span><kbd>'+key+'</kbd>'+label+'</span>').join('');
   }
@@ -159,7 +159,7 @@ export function createMenus(values,actions) {
   }
   function open(next,from) {
     restore=from;
-    show(next,next==='setup'?$('callsign'):next==='settings'?document.querySelector('[aria-pressed=true]'):null);
+    show(next,next==='setup'?$('callsign'):next==='settings'?$('settings').querySelector('[aria-pressed=true]'):null);
     menuSound('open');
   }
   function back() {
@@ -213,7 +213,7 @@ export function createMenus(values,actions) {
       if (delta>0) current.stepUp(); else current.stepDown();
       current.dispatchEvent(new Event('input'));
       menuSound('hover');
-    } else if (current.closest('.items')) {
+    } else if (current.closest('.items,.choices')) {
       const buttons=all('button',current.parentNode);
       const next=buttons[(buttons.indexOf(current)+delta+buttons.length)%buttons.length];
       next.click();

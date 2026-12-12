@@ -1,4 +1,4 @@
-# Twin Spire CTF
+# Unreal Quake 2026
 
 ## Work from a browser
 
@@ -10,9 +10,34 @@ For a separate cloud workspace, check out this repository, use Node 22 or newer,
 
 ## Play on a Mac
 
-Double-click **Play.command** to play on this Mac. Keep its Terminal window open while playing. The game also starts with `npm start`; open [Twin Spire CTF on this Mac](http://127.0.0.1:4178/).
+Double-click **Play.command** to play on this Mac. Keep its Terminal window open while playing. You can also run `npm start` and open [Unreal Quake 2026 on this Mac](http://127.0.0.1:4178/).
 
-Choose **Play now** for a private 4v4 match. Open **Match setup** to change your player name, enter a friend's room code, generate a new code or copy a room invite. A shared link opens with **Join match** selected. Bots fill the empty slots. Carry the enemy flag to your stand while your flag is home. The round begins after a three-second countdown. Win with three captures or by leading when the three-minute clock runs out. A tied game goes to sudden death, with the next capture deciding the match. The next round starts ten seconds later.
+Choose **Play now** to start with the current setup. The first visit defaults to Twin Spire and Capture the Flag. **Match setup** lets you choose your name, suit, arena and mode. Your browser remembers the selections. The first player to enter a room sets its arena and rules. Friends can use **Copy invite** or enter your room code. Each friend keeps their own suit. Use **New code** to start another lobby with different rules while friends are still playing.
+
+## Arena rules
+
+Both maps support every mode. Bots fill the eight seats, then give way as people join. Matches start after a three-second countdown. The highest score wins when time runs out. Tied leaders play sudden death until one player or team pulls ahead. A fresh round begins ten seconds after the results appear.
+
+| Mode | Format | Target | Clock | HUD and standings |
+|---|---|---|---|---|
+| Capture the Flag | 4v4 | 3 captures | 3 minutes | Each flag's state, captures, kills and deaths |
+| Deathmatch | 8 solo pilots | 20 frags | 5 minutes | Your rank and kills, best rival's kills, one shared ranking |
+| Team Deathmatch | 4v4 | 40 team frags | 6 minutes | Both teams' scores, kills, deaths and K/D per pilot |
+
+Carry the enemy flag to your stand while your own flag is home. Recover a dropped friendly flag by touching it. A lost flag returns automatically after 15 seconds or immediately if it falls into the void or molten coolant.
+
+In Deathmatch every other pilot is an opponent. Tied players share a rank. In team play allies share your armor color and are protected from friendly fire. Frags count for enemy eliminations. Falling or eliminating yourself costs a life. Players joining mid-round get fresh personal scores. Team totals and the completed round's results are preserved. Hold **Tab** or **View** to check standings.
+
+### The Reactor
+
+The new foundry is 46 m wide and 62 m long. A solid furnace splits the center. The glowing coolant channel is lethal if you fall too deep. Bounce off the furnace wall or fire the jetpack while you can still recover. The gold rings mark twelve grapple targets.
+
+- **Ground floor**. The left and right routes pass the two central Rocket Launchers. The furnace blocks fire across the center. Use cover on the approaches, or duck into either outer tunnel for health.
+- **Galleries**. Two lifts move you from the tunnels to decks 5.4 m above the floor. Four more health pads sit on these decks. Double-jump from a gallery or grapple to an overhead ring to reach the next tier.
+- **Crossbridges**. The two 7.4 m bridges each hold a Sniper Rifle. From the left starting lane, look up and inward to the gold ring over the bridge. Hold Q, let the grapple pull you across, land on the pad and press 1. A bridge exposes both flanks.
+- **Corner lofts**. Two more Rocket Launchers and two health pads are split diagonally across four 4.7 m platforms. Use the high route to intercept a carrier, then drop behind cover.
+
+[Play The Reactor in Team Deathmatch](http://127.0.0.1:4178/?map=reactor&mode=tdm) · [Play solo Deathmatch](http://127.0.0.1:4178/?map=reactor&mode=dm) · [Play Capture the Flag](http://127.0.0.1:4178/?map=reactor&mode=ctf)
 
 [Arena overview](screenshots/arena.jpg) · [Air dash](screenshots/dash.jpg) · [Shock impact](screenshots/match.jpg) · [Triple salvo](screenshots/salvo.jpg)
 
@@ -24,9 +49,9 @@ On a standard gamepad, use the D-pad or left stick, A to select and B to go back
 
 The pause menu leaves the online match live. Use it to resume, see scores, change settings, copy an invite, check controls or leave. On the results screen, Esc releases a captured mouse so you can leave before the next round. Staying captured lets the next round start automatically.
 
-Settings apply immediately and save in local browser storage when available. Choose HUD size, crosshair color, movement effects, graphics mode, master volume, FPS and kill feed visibility, or mouse and stick sensitivity. Restore defaults uses your system motion preference. The HUD shows unlimited ammo (∞), dimmed slots for missing pickups, team flag states and at most three recent eliminations. Low health turns the numbers red.
+Settings apply immediately and save in local browser storage when available. Choose HUD size, crosshair color, movement effects, graphics mode, master volume, FPS and kill feed visibility, or mouse and stick sensitivity. Restore defaults uses your system motion preference. The HUD shows unlimited ammo (∞), dimmed slots for missing pickups, mode-specific scores and at most three recent eliminations. Low health turns the numbers red.
 
-## Skyrail routes and supplies
+## Twin Spire routes and supplies
 
 Every life starts with the Shock Rifle. Look for orange Rocket Launcher pads on the approaches and outside towers. Violet Sniper Rifles sit on the hanging side decks, center bridge and both base roofs. Green crosses restore up to 40 HP. A full player leaves health for a teammate. Every pickup returns 15 seconds after collection and availability is shared across the room.
 
@@ -86,11 +111,11 @@ The client predicts movement between server updates using the same movement code
 
 ## Characters
 
-Bastion, Wraith and Jackal appear on both teams in Twin Spire. The room assigns each suit by player slot. All three use the same collision volume, reach, speed and damage rules. Both graphics modes animate the characters from the live match state. See the [character designs, motion set and asset list](CHARACTERS.md).
+Choose Bastion, Wraith or Jackal from **Match setup** on either arena. The pilot badge, pause menu, scoreboard and the model other players see reflect your selection. Bots have default suits by seat. All three use the same collision volume, reach, speed and damage rules. Both graphics modes animate the characters from the live match state. See the [character designs, motion set and asset list](CHARACTERS.md).
 
 ## Graphics and audio
 
-Twin Spire has one playable level. The [graphics credits](ASSETS.md) list every model, scan, panel and render added in this pass, with source and license links.
+Twin Spire and The Reactor support both graphics paths. See the [graphics credits](ASSETS.md) for models, scans, panels, renders and licensing.
 
 Change Graphics during a match without disconnecting. Auto and High use hardware WebGL 2 when available. Both reduce internal resolution and can fall back to Fast to target 60 FPS. Browsers with missing or software WebGL start on Fast. Use `?quality=fast` to lock Fast. For stills and diagnostics, `?quality=native` bypasses the performance fallback and adaptive scaling in High. It can be extremely slow without hardware acceleration.
 
@@ -107,13 +132,14 @@ The pre-rendered artwork ships with the game. To rebuild the updated images, sta
 ```sh
 node tools/panels.cjs
 BAKE=kit node tools/bake.cjs
+node tools/portraits.cjs
 ```
 
 Use `ORIGIN=http://127.0.0.1:3000` if running on port 3000. Omitting `BAKE` also regenerates the earlier sky, tower and deck images. See `tools/nebula.mjs` for the sky source. To review the models and lighting in five repeatable WebGL views without the HUD, run `node tools/stills.cjs /tmp/twin-spire`. These are single frames, so use the separate benchmark for FPS.
 
 ### Foundry audio
 
-Turn on sound in the lobby before joining. The announcer calls the countdown, first blood, flag changes, lead changes, clock warnings at 60, 30 and 10 seconds, sudden death and the result. Flag and score lines reflect your team. The server also awards personal calls.
+Turn on sound in the lobby before joining. The announcer calls the countdown, first blood, flag changes, lead changes, clock warnings at 60, 30 and 10 seconds, sudden death and the result. Flag and team score calls reflect your side. Solo lead changes and results follow personal scores. The server also awards personal calls.
 
 - A lethal Shock Rifle beam or Sniper Rifle hit through the head earns a headshot call. Damage is unchanged.
 - Chain eliminations within three seconds of each other for double through penta kill, then annihilation.
@@ -127,4 +153,6 @@ The game ships with both mixed banks and a cue sheet. See [the complete audio cr
 
 With Playwright installed as above, run `node tools/menus.cjs` against the running game. Set `ORIGIN` and `CHROMIUM` as needed. The smoke test checks mouse and keyboard flows, simulated standard gamepad input, mixed controls, controller disconnects, blocked storage, countdown timing, audio feedback and a live room.
 
-The interface uses locally subsetted [Barlow](https://github.com/jpt/barlow) and Barlow Condensed by the Barlow Project Authors under the [SIL Open Font License 1.1](public/fonts/OFL.txt). The menu portrait is original AI-generated artwork. The map preview comes from the game renderer. Interface ticks and transitions are synthesized in `public/audio.js`.
+Run `node tools/arenas.cjs` to play all six map and mode combinations in one browser session. Set `SCREENSHOTS=/tmp/arenas` for captures and longer combat sequences. For a live benchmark, run `ORIGIN='http://127.0.0.1:4178/?map=reactor&mode=tdm' WIDTH=1280 REPORT=/tmp/tdm.json node tools/benchmark.cjs`. Replace `tdm` with `dm` or `ctf` to test other modes. The report distinguishes viewport size from the adaptive world buffer.
+
+The interface uses locally subsetted [Barlow](https://github.com/jpt/barlow) and Barlow Condensed by the Barlow Project Authors under the [SIL Open Font License 1.1](public/fonts/OFL.txt). The Twin Spire background is original AI-generated artwork. All suit portraits, badges and both map previews come from in-game models and scenes. Interface ticks and transitions are synthesized in `public/audio.js`.

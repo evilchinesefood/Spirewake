@@ -22,6 +22,12 @@ function pilotShadows(renderer) {
     camera.position.add(aim);
     camera.updateMatrixWorld();
     matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+    // A new occupant can choose a different suit in the same seat.
+    for(const [model,proxy] of proxies){
+      if(soldiers.get(model.slot)===model)continue;
+      scene.remove(proxy);
+      proxies.delete(model);
+    }
     for(const model of soldiers.values()){
       let proxy=proxies.get(model);
       if(!proxy) {

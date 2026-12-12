@@ -1,6 +1,6 @@
 # Ironbound characters for Unreal Quake 2026
 
-Bastion, Wraith and Jackal are cosmetic variants. The first three seats on each team field all three suits. The fourth Cinder seat uses Wraith and the fourth Cobalt seat uses Jackal. Bots and humans use the same assignment. The team paint remains red or blue. Movement, weapon balance, damage volumes and match rules are unchanged.
+Bastion, Wraith and Jackal are cosmetic variants. Each human chooses a suit in Match setup. A bot filling an empty seat uses its default suit. Both teams have all three looks in the default roster. In team modes the armor and badges show red or blue paint. In solo Deathmatch all other pilots use enemy paint. The selected look persists through respawns and rematches. Movement, weapon balance, damage volumes and match rules are unchanged.
 
 ## Character assets
 

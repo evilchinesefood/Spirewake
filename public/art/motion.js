@@ -1,7 +1,7 @@
 // A shared pose solver for the PBR and software paths. Character space faces
 // -Z. The hips and weapon drive the chains, feet are pinned in world space.
 import {Group,Bone,Vector3 as V,Quaternion,Euler} from 'three';
-import {floorY} from '../../shared/arena.js';
+import {arenaFor} from '../../shared/arena.js';
 import {frames,styleFor} from './suits.js';
 
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
@@ -17,13 +17,12 @@ const q=new Quaternion(),euler=new Euler();
 const offset=new V();
 const nodes=['belt','chest','head','gun','mantle','arm0','arm1','fore0','fore1',
   'hand0','hand1','thigh0','thigh1','shin0','shin1','foot0','foot1'];
-export function newRig(id,team){
+export function newRig(id,team,style=styleFor(id)){
   const group=new Group(),joints={};
   for(const name of nodes){
     const n=joints[name]=new Bone();
     n.name=name;group.add(n);
   }
-  const style=styleFor(id);
   return {group,joints,style,team,frame:frames[style],slot:id,weapon:2,pose:{},
     contacts:[{},{}],speed:new V(),clock:0,phase:0,initialized:false};
 }
@@ -103,7 +102,7 @@ function follow(r,p,state,dt){
     r.pitch=mix(r.pitch,clamp(p.pitch,-1,1),damp(20,dt));
   }else{
     r.deathV=(r.deathV??0)-dt*24;
-    const ground=floorY(pos.x,pos.z,pos.y,.42);
+    const ground=r.floorY(pos.x,pos.z,pos.y,.42);
     pos.y=Math.max(ground,pos.y+dt*r.deathV);
     r.speed.multiplyScalar(Math.exp(-dt*9));
   }
@@ -151,7 +150,7 @@ function leg(r,i,s,travelX,travelZ,land,bounce,flip,fall,settle) {
   }
   pin.lastX=x;pin.lastZ=z;
   pin.planted=plant;
-  const floor=floorY(base.x+x*cos+z*sin,base.z-x*sin+z*cos,base.y+.18);
+  const floor=r.floorY(base.x+x*cos+z*sin,base.z-x*sin+z*cos,base.y+.18);
   const yGround=Number.isFinite(floor)?clamp(floor-base.y,-.18,.18):0;
   let y=.098+yGround*(1-air)+run*lift*(.28+.155*(1-swing));
   z+=run*lift*(1-swing)*.25;
@@ -200,7 +199,7 @@ function arm(r,i,s,hook,fall,settle){
 
 export function pose(r,p,state,delta){
   const dt=clamp(delta,.0001,.08);
-  r.dt=dt;
+  r.dt=dt;r.floorY=arenaFor(state.map).floorY;
   follow(r,p,state,dt);
   const {yaw,air,jet,pull,stride,dash,phase,death,clock,slot,style}=r;
   const j=r.joints,hip=j.belt,chest=j.chest,gun=j.gun;

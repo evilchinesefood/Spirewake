@@ -6,7 +6,7 @@ import {loads} from './art/foundry.js';
 import {skyrail} from './art/skyrail.js';
 import {postProcess} from './art/post.js';
 import * as T from 'three';
-import {stands, floorY} from '../shared/arena.js';
+import {arenaFor} from '../shared/arena.js';
 import {buildArena} from './art/arena.js';
 import {buildSpace} from './art/space.js';
 import {makePilot,animatePilot} from './art/pilots.js';
@@ -30,7 +30,8 @@ const up = new T.Vector3(0,1,0);
 const target = new T.Vector3();
 const damp = (rate, dt) => 1-Math.exp(-rate*dt);
 
-export function lights(scene, hands=false) {
+export function lights(scene, hands=false,layout=arenaFor()) {
+  const {stands}=layout;
   scene.add(new T.HemisphereLight(0xb2cbff,0x574977,hands ? .84 : .49));
   const sun=new T.DirectionalLight(0xffba77,hands ? 3.39 : 5.32);
   sun.position.set(-62,70,-40);
@@ -157,7 +158,9 @@ function projectile(q) {
   return {group:root,body,ring,halo,trail,orb};
 }
 
-export async function createWorld(canvas) {
+export async function createWorld(canvas,map='spire') {
+  const layout=arenaFor(map),{floorY,stands}=layout;
+  const industrial=map==='reactor'?await import('./art/reactor-high.js'):null;
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
   renderer.outputColorSpace=T.SRGBColorSpace;
   // Bound fill cost on high-DPI screens. Scale only the 3D buffer so the HUD
@@ -170,23 +173,26 @@ export async function createWorld(canvas) {
   scene.fog=new T.FogExp2(0x4b5d77,.0136);
   renderer.shadowMap.enabled=true;
   renderer.shadowMap.type=T.PCFSoftShadowMap;
-  lights(scene);
-  const arena=new T.Group();
-  buildArena(arena);
+  lights(scene,false,layout);
+  const chamber=industrial?.reactorHigh(scene,layout);
+  const arena=chamber?.group??new T.Group();
+  if(!industrial)buildArena(arena);
+  else scene.fog=new T.FogExp2(0x362936,.017);
   const post=postProcess(renderer);
   const camera=new T.PerspectiveCamera(75,1,.08,950);
   camera.rotation.order='YXZ';
   const handScene=new T.Scene(), handCam=new T.PerspectiveCamera(57,1,.02,3);
   const lightsFX=lighting(scene,handScene,camera);
-  const rail=skyrail(arena,scene,lightsFX);
+  const rail=skyrail(arena,scene,lightsFX,layout);
   const muzzleFX=barrelParticles(scene),freshShots=discharges();
   const tip=new T.Vector3(),aim=new T.Vector3();
-  const burns=groundEffects(scene),air=atmosphere(scene);
+  const burns=groundEffects(scene,layout),air=industrial?null:atmosphere(scene);
   arena.traverse(o=>{
     if (o.isMesh && o.material.isMeshStandardMaterial) o.castShadow=o.receiveShadow=true;
   });
   scene.add(arena);
   const sky=buildSpace(scene);
+  if(industrial)sky.visible=false;
   await Promise.all(loads);
   // The same equirectangular nebula provides roughness-filtered image-based lighting.
   const environment=sky.children[0].material.map.clone();
@@ -259,9 +265,14 @@ export async function createWorld(canvas) {
       if(p.id===localId) continue;
       present.add(p.id);
       let model=soldiers.get(p.id);
-      if(!model||model.team!==p.team){
-        model?.group.removeFromParent();
-        model=makePilot(p.id,p.team);
+      const team=state.mode==='dm'?0:p.team;
+      if(!model||model.team!==team||p.style!=null&&p.style!==model.style){
+        if(model){
+          model.group.removeFromParent();
+          model.levels[0][0].skeleton.dispose();
+          model.footprint.material.dispose();
+        }
+        model=makePilot(p.id,team,p.style);
         model.group.traverse(obj=>{
           if(obj.material?.isMeshStandardMaterial)obj.receiveShadow=true;
         });
@@ -432,6 +443,7 @@ export async function createWorld(canvas) {
     const widescreen=Math.max(1,1.57/camera.aspect);
     camera.position.set((-85+Math.sin(phase)*4.0)*widescreen,33.8+1.5*Math.sin(phase*.71),93*widescreen);
     camera.lookAt(0,7,-23+Math.sin(phase*.62)*2);
+    if(industrial){camera.position.set(-15,7,6);camera.lookAt(0,4,0);}
     camera.fov=47;
     for(const [i,flag] of flags.entries()){
       flag.pole.visible=true;
@@ -489,7 +501,7 @@ export async function createWorld(canvas) {
       handScene.environmentRotation.setFromQuaternion(inverse.copy(camera.quaternion).invert());
       const warm=body.z>0;
       const vault=Math.abs(body.z)>37&&body.y<8;
-      const bounce=vault?teamColors[warm?0:1].signal:0xb8d8ff;
+      const bounce=industrial?0xff8129:vault?teamColors[warm?0:1].signal:0xb8d8ff;
       muzzle.visible=core.visible=flare.visible=fired;
       muzzle.material.color.set(active===2?0x54dcff:active===3?0xff7834:0xffc566);
       muzzle.material.opacity=Math.min(1,recoil*2.25);
@@ -498,7 +510,7 @@ export async function createWorld(canvas) {
       flare.position.copy(muzzle.position);
       core.material.opacity=flare.material.opacity=muzzle.material.opacity;
       fill.color.set(bounce).lerp(muzzle.material.color,Math.min(1,recoil*3.8));
-      fill.intensity=(vault?.114:.033)+recoil*.72;
+      fill.intensity=(industrial?.13:vault?.114:.033)+recoil*.72;
       fill.position.copy(muzzle.position);
       // Map the separate viewmodel lens back to a world ray at the same pixel.
       muzzle.getWorldPosition(origin);
@@ -522,7 +534,9 @@ export async function createWorld(canvas) {
     rail.draw(me?state:null,view,camera,me,elapsed,dt,soldiers,resolution);
     lightsFX.finish();
     muzzleFX.flush(canvas.height);
-    burns.step(dt);air(elapsed,resolution);
+    burns.step(dt);
+    if(chamber)chamber.update(elapsed,dt,resolution);
+    else air(elapsed,resolution);
     post.begin(camera,me?soldiers:null,resolution);
     renderer.clear();
     renderer.render(scene,camera);

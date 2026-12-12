@@ -1,9 +1,9 @@
 import { move, dodges } from '../shared/movement.js';
-import { stands, floorY, supplies } from '../shared/arena.js';
+import { arenaFor } from '../shared/arena.js';
+import { rules, styles, styleFor } from '../shared/rules.js';
 import { fireWeapon, stepProjectiles } from './combat.js';
 import { botInput } from './bots.js';
 
-const roundSeconds = 180;
 const warnings = [[60,'minute'],[30,'thirty'],[10,'ten']];
 const chains = [null, null, 'doubleKill', 'tripleKill', 'quadKill', 'pentaKill', 'annihilation'];
 const sprees = ['spree', 'rampage', 'dominating', 'unstoppable'];
@@ -11,14 +11,12 @@ const sprees = ['spree', 'rampage', 'dominating', 'unstoppable'];
 const names = ['Rook', 'Vega', 'Kite', 'Flint', 'Mica', 'Nova', 'Lark', 'Onyx'];
 const limit = (n, low, high) => Math.max(low, Math.min(high, n));
 const number = (n, fallback) => typeof n === 'number' && Number.isFinite(n) ? n : fallback;
-const homeFlag = team => ({team, state: 'home', carrier: null, ...stands[team], returnAt: 0});
+const homeFlag = (arena, team) => ({team, state: 'home', carrier: null, ...arena.stands[team], returnAt: 0});
 const idle = p => ({forward: 0, strafe: 0, yaw: p.yaw, pitch: 0, weapon: p.weapon, fire: false, alt: false, jump: false, dodge: null});
 
-function spawn(p, now) {
-  const slot = p.id % 4, sign = p.team === 0 ? 1 : -1;
+function spawn(p, now, {x, y, z, yaw}) {
   Object.assign(p, {
-    x: sign * [-8.9, 8.9, -2.6, 3.2][slot], y: 0, z: sign * [34.8, 35.5, 33.7, 34][slot],
-    yaw: p.team === 0 ? 0 : Math.PI, pitch: 0, hp: 100, alive: true, respawn: 0, weapon: 2,
+    x, y, z, yaw, pitch: 0, hp: 100, alive: true, respawn: 0, weapon: 2,
     vx: 0, vy: 0, vz: 0, grounded: true, airJump: true, airDash: true, ack: 0, graceUntil: 0, dodgeUntil: 0, nextDodge: 0, padReady: 0,
     fuel: 1, exhausted: false, jet: false, hook: null, hookReady: 0, hookUntil: 0, hookHeld: false,
     wallReady: 0, jumpAt: 0, inventory: [2],
@@ -33,14 +31,18 @@ const touches = (p, flag) => Math.hypot(p.x - flag.x, p.z - flag.z) <= 1.55 &&
   Math.abs(p.y - flag.y) <= 2;
 
 export class Match {
-  constructor(seed = Math.floor(Math.random() * 0x100000000)) {
+  constructor(seed = Math.floor(Math.random() * 0x100000000), {map, mode} = {}) {
     this.seed = seed >>> 0;
+    this.map = map === 'reactor' ? 'reactor' : 'spire';
+    this.arena = arenaFor(this.map);
+    this.mode = typeof mode === 'string' && Object.hasOwn(rules, mode) ? mode : 'ctf';
+    this.limit = rules[this.mode].limit;
     this.time = 0;
     this.round = 0;
     this.nextId = 1;
     this.firstShooter = 0;
     this.callId = 0;
-    this.players = names.map((name, id) => ({id, name, team: id < 4 ? 0 : 1, bot: true}));
+    this.players = names.map((name, id) => ({id, name, team: id < 4 ? 0 : 1, style: styleFor(id), bot: true}));
     this.startRound();
   }
 
@@ -49,44 +51,87 @@ export class Match {
     return this.seed / 0x100000000;
   }
 
+  // In free-for-all the two paint colors convey no alliance.
+  enemies(a, b) {
+    return a.id !== b.id && (this.mode === 'dm' || a.team !== b.team);
+  }
+
+  spawnPoint(p) {
+    const solo = this.mode === 'dm';
+    const spots = solo ? this.arena.dmSpawns : this.arena.teamSpawns;
+    // Four mirrored starts per end, even when the respawn pool is larger.
+    if (this.countdown || this.mode === 'ctf') return spots[p.team * (spots.length / 2) + p.id % 4];
+
+    // Rank legal pads by clearance and exposure. Team play keeps home
+    // spawns, while solo players can re-enter from either end of the map.
+    const count = solo ? spots.length : 4;
+    let safest = -Infinity, point;
+    for (let i = 0; i < count; i++) {
+      const slot = (i + p.id + p.deaths) % count;
+      const at = spots[solo ? slot : slot + p.team * 4];
+      const eye = {x: at.x, y: at.y + 1.55, z: at.z};
+      let nearest = 30, penalty = 0;
+      for (const other of this.players) {
+        if (!other.alive || other === p) continue;
+        const d = Math.hypot(other.x - at.x, other.y - at.y, other.z - at.z);
+        if (d < 1.5) penalty += 100;
+        if (!this.enemies(p, other)) continue;
+        nearest = Math.min(d, nearest);
+        if (d < 30 && this.arena.visible(eye, {x: other.x, y: other.y + 1.55, z: other.z}))
+          penalty += 6;
+      }
+      const safety = nearest - penalty;
+      if (safety > safest) { safest = safety; point = at; }
+    }
+    return point;
+  }
+
   startRound() {
     this.round++;
     this.phase = 'playing';
     this.winner = null;
     this.finalStandings = null;
     this.remaining = 0;
-    this.score = [0, 0];
-    this.clock = roundSeconds;
+    this.score = this.mode === 'dm' ? this.players.map(() => 0) : [0, 0];
+    this.clock = rules[this.mode].seconds;
     this.countdown = 3;
     this.overtime = false;
     this.firstBlood = false;
     this.calls = [];
     this.announce('three');
-    this.flags = [homeFlag(0), homeFlag(1)];
-    this.pickups = supplies.map((item,id)=>({...item,id,readyAt:0}));
+    this.flags = this.mode === 'ctf' ? [homeFlag(this.arena, 0), homeFlag(this.arena, 1)] : [];
+    this.pickups = this.arena.supplies.map((item,id)=>({...item,id,readyAt:0}));
     this.projectiles = [];
     this.effects = [];
     for (const p of this.players) {
       Object.assign(p, {kills: 0, deaths: 0, captures: 0});
-      spawn(p, this.time);
+      spawn(p, this.time, this.spawnPoint(p));
     }
   }
 
-  replace(p, name, bot) {
+  replace(p, name, bot, style) {
     this.drop(p);
     // A replacement gets a fresh life. Its predecessor's airborne shots leave with them.
     this.projectiles = this.projectiles.filter(q => q.owner !== p.id);
-    Object.assign(p, {name, bot, kills: 0, deaths: 0, captures: 0});
-    spawn(p, this.time);
+    if (!Number.isInteger(style) || style < 0 || style >= styles.length) style = styleFor(p.id);
+    // An entrant starts from zero. Completed standings and accumulated team
+    // points remain attributable to the players who earned them.
+    Object.assign(p, {name, bot, style, kills: 0, deaths: 0, captures: 0});
+    spawn(p, this.time, this.spawnPoint(p));
+    if (this.mode === 'dm' && this.phase === 'playing') {
+      this.score[p.id] = 0;
+      // Replacing a tied leader in sudden death can leave a sole winner.
+      if (this.overtime) this.resolveClock();
+    }
   }
 
-  join(name) {
+  join(name, style) {
     const humans = [0, 0];
     for (const p of this.players) if (!p.bot) humans[p.team]++;
     const team = humans[0] <= humans[1] ? 0 : 1;
     const slot = this.players.find(p => p.bot && p.team === team);
     if (!slot) return null;
-    this.replace(slot, String(name ?? '').trim().slice(0, 24) || 'Pilot', false);
+    this.replace(slot, String(name ?? '').trim().slice(0, 24) || 'Pilot', false, style);
     return slot.id;
   }
 
@@ -115,13 +160,39 @@ export class Match {
     this.calls.push({id: ++this.callId, at: this.time, kind, ...scope});
   }
 
-  finish(team) {
+  finish(winner) {
     this.phase = 'results';
     this.remaining = 10;
-    this.winner = team;
-    this.announce('result', {team});
-    this.finalStandings = this.players.map(({id, name, team, bot, captures, kills, deaths}) =>
-      ({id, name, team, bot, captures, kills, deaths}));
+    this.winner = winner;
+    this.announce('result', this.mode === 'dm' ? {leader: winner} : {team: winner});
+    this.finalStandings = this.players.map(({id, name, team, bot, style, captures, kills, deaths}) =>
+      ({id, name, team, bot, style, captures, kills, deaths}));
+  }
+
+  resolveClock() {
+    const high = Math.max(...this.score);
+    const leader = this.score.indexOf(high);
+    if (leader === this.score.lastIndexOf(high)) this.finish(leader);
+    else if (!this.overtime) {
+      this.overtime = true;
+      this.announce('overtime');
+    }
+  }
+
+  scoreFrag(attacker) {
+    const solo = this.mode === 'dm';
+    const index = solo ? attacker.id : attacker.team;
+    const high = Math.max(...this.score);
+    const value = ++this.score[index];
+    // In an eight-way game an overtime kill by a trailing player can
+    // leave the top score tied, even after the shooter joins the leaders.
+    if (value <= high) return;
+    if (value >= this.limit || this.overtime) return this.finish(index);
+    if (!this.score.includes(high)) return; // The scorer already held the sole lead.
+    if (solo) {
+      const overtaken = this.players.filter(p => this.score[p.id] === high).map(p => p.id);
+      this.announce('leadChange', {leader: index, overtaken});
+    } else this.announce('leadChange', {team: index});
   }
 
   frag(attacker, headshot) {
@@ -143,15 +214,15 @@ export class Match {
     const flag = this.flags.find(f => f.carrier === p.id);
     if (!flag) return;
     this.announce('Dropped', {flag: flag.team});
-    const floor = floorY(p.x, p.z, p.y);
+    const floor = this.arena.floorY(p.x, p.z, p.y);
     if (!Number.isFinite(floor) || p.y < floor - 0.3) {
-      Object.assign(flag, homeFlag(flag.team));
+      Object.assign(flag, homeFlag(this.arena, flag.team));
       this.announce('Returned', {flag: flag.team});
     } else Object.assign(flag, {state: 'dropped', carrier: null, x: p.x, y: floor, z: p.z, returnAt: this.time + 15});
   }
 
   damage(p, attacker, amount, headshot = false) {
-    if (!p.alive) return;
+    if (this.phase !== 'playing' || !p.alive) return;
     const dealt = Math.min(p.hp, Math.ceil(amount));
     if (dealt <= 0) return;
     p.hp -= dealt;
@@ -165,10 +236,11 @@ export class Match {
     p.deaths++;
     p.respawn = 3;
     p.control = idle(p);
-    if (attacker && attacker.id !== p.id) {
+    if (attacker && this.enemies(attacker, p)) {
       attacker.kills++;
       this.frag(attacker, headshot);
       if (attacker.alive) attacker.hp = Math.min(100, attacker.hp + 25);
+      if (this.mode !== 'ctf') this.scoreFrag(attacker);
     }
   }
 
@@ -196,7 +268,7 @@ export class Match {
     // Defenders can recover a drop before a fresh enemy pickup at the same position.
     for (const flag of this.flags) {
       if (flag.state === 'dropped' && (flag.returnAt <= this.time || living.some(p => p.team === flag.team && touches(p, flag)))) {
-        Object.assign(flag, homeFlag(flag.team));
+        Object.assign(flag, homeFlag(this.arena, flag.team));
         this.announce('Returned', {flag: flag.team});
       }
       if (flag.state !== 'carried') {
@@ -214,12 +286,12 @@ export class Match {
     for (const flag of this.flags) {
       if (flag.state !== 'carried') continue;
       const p = this.players[flag.carrier], own = this.flags[p.team];
-      if (own.state !== 'home' || !touches(p, stands[p.team])) continue;
-      Object.assign(flag, homeFlag(flag.team));
+      if (own.state !== 'home' || !touches(p, this.arena.stands[p.team])) continue;
+      Object.assign(flag, homeFlag(this.arena, flag.team));
       p.captures++;
       this.score[p.team]++;
       this.announce('Captured', {flag: flag.team});
-      if (this.score[p.team] === 3 || this.overtime) {
+      if (this.score[p.team] === this.limit || this.overtime) {
         this.finish(p.team);
         return;
       }
@@ -248,7 +320,7 @@ export class Match {
     for (const p of this.players) {
       if (!p.alive) {
         p.respawn = Math.max(0, p.respawn - dt);
-        if (p.respawn < 1e-7) spawn(p, this.time);
+        if (p.respawn < 1e-7) spawn(p, this.time, this.spawnPoint(p));
         continue;
       }
       if (p.bot && this.time >= p.thinkAt) {
@@ -256,11 +328,11 @@ export class Match {
         p.thinkAt = this.time + 0.12 + this.random() * 0.08;
       }
       if (!p.inventory.includes(p.control.weapon)) p.control.weapon = 2;
-      move(p, p.control, this.time, dt);
+      move(p, p.control, this.time, dt, this.arena);
       this.collect(p);
       p.control.jump = false;
       p.control.dodge = null;
-      if (p.y < -11) this.damage(p, null, 10000);
+      if (p.y < this.arena.killY) this.damage(p, null, 10000);
     }
     // Rotate priority when two pilots fire lethal hits on the same simulation tick.
     this.firstShooter = (this.firstShooter + 1) % this.players.length;
@@ -268,9 +340,10 @@ export class Match {
       const p = this.players[(this.firstShooter + i) % this.players.length];
       const alternate = p.control.alt && p.weapon !== 1;
       if (p.alive && (p.control.fire || alternate)) fireWeapon(this, p, alternate);
+      if (this.phase === 'results') return;
     }
     stepProjectiles(this, dt);
-    this.updateFlags();
+    if (this.mode === 'ctf') this.updateFlags();
     if (this.phase !== 'playing' || this.overtime) return;
     const was = this.clock;
     this.clock = Math.max(0, this.clock - dt);
@@ -279,11 +352,7 @@ export class Match {
     }
     if (this.clock < 1e-8) {
       this.clock = 0;
-      if (this.score[0] !== this.score[1]) this.finish(this.score[0] > this.score[1] ? 0 : 1);
-      else {
-        this.overtime = true;
-        this.announce('overtime');
-      }
+      this.resolveClock();
     }
   }
 
@@ -295,11 +364,12 @@ export class Match {
 
   snapshot() {
     return {
+      map: this.map, mode: this.mode, limit: this.limit,
       time: this.time, round: this.round, phase: this.phase, remaining: this.remaining,
       calls: [...this.calls], clock: this.clock, countdown: this.countdown, overtime: this.overtime,
       winner: this.winner, score: [...this.score], finalStandings: this.finalStandings,
       players: this.players.map(p => ({
-        id: p.id, name: p.name, team: p.team, bot: p.bot, role: p.role,
+        id: p.id, name: p.name, team: p.team, style: p.style, bot: p.bot, role: p.role,
         x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, weapon: p.weapon,
         hp: p.hp, alive: p.alive, respawn: p.respawn, captures: p.captures, kills: p.kills, deaths: p.deaths,
         inventory: [...p.inventory], fuel:p.fuel, exhausted:p.exhausted, jet:p.jet, hook:p.hook, hookHeld:p.hookHeld,
