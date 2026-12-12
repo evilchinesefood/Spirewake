@@ -3,7 +3,7 @@
 ## Work from a browser
 
 1. [Create a private GitHub Codespace on main](https://codespaces.new/evilchinesefood/Unreal-Quake-2026?ref=main). Sign in with an account that can access this repository. The container installs Node 22 and runs `npm ci`.
-2. In the browser terminal, run `npm start`. Open **Ports**, then open **4178** in a new browser tab. Keep the port private. Use a desktop browser with a keyboard and mouse to play. Hardware WebGL 2 enables the High graphics mode.
+2. In the browser terminal, run `npm start`. Open **Ports**, then open **4178** in a new browser tab. Keep the port private. Use a desktop browser with a keyboard and mouse or a standard controller. Hardware WebGL 2 enables the High graphics mode.
 3. Run `npm test` in a second terminal. Commit and push your changes before deleting the Codespace. Stop the Codespace between sessions to conserve compute time.
 
 For a separate cloud workspace, check out this repository, use Node 22 or newer, run `npm ci`, then `npm test`. The game and its WebSocket server share port 4178.
@@ -12,9 +12,19 @@ For a separate cloud workspace, check out this repository, use Node 22 or newer,
 
 Double-click **Play.command** to play on this Mac. Keep its Terminal window open while playing. The game also starts with `npm start`; open [Twin Spire CTF on this Mac](http://127.0.0.1:4178/).
 
-Click Play to create a private 4v4 match. To join the same room in another browser window, use the room link. Bots fill the empty slots. Carry the enemy flag to your stand while your flag is home. The round begins after a three-second countdown. Win with three captures or by leading when the three-minute clock runs out. A tied game goes to sudden death, with the next capture deciding the match. The next round starts ten seconds later.
+Choose **Play now** for a private 4v4 match. Open **Match setup** to change your player name, enter a friend's room code, generate a new code or copy a room invite. A shared link opens with **Join match** selected. Bots fill the empty slots. Carry the enemy flag to your stand while your flag is home. The round begins after a three-second countdown. Win with three captures or by leading when the three-minute clock runs out. A tied game goes to sudden death, with the next capture deciding the match. The next round starts ten seconds later.
 
 [Arena overview](screenshots/arena.jpg) · [Air dash](screenshots/dash.jpg) · [Shock impact](screenshots/match.jpg) · [Triple salvo](screenshots/salvo.jpg)
+
+## Menus and HUD
+
+Use the mouse or press ↑ and ↓ to move, ← and → to adjust a setting, Enter to select and Esc to go back. Tab and Shift+Tab cycle through controls. Selecting your profile also opens Match setup.
+
+On a standard gamepad, use the D-pad or left stick, A to select and B to go back. Select a text field for the on-screen keyboard. X deletes a character and Menu accepts the text. On the main or setup screen, Menu launches the match. Gamepads require a browser with Gamepad API access, typically over HTTPS or localhost. A browser may require a click or keypress before it allows sound.
+
+The pause menu leaves the online match live. Use it to resume, see scores, change settings, copy an invite, check controls or leave. On the results screen, Esc releases a captured mouse so you can leave before the next round. Staying captured lets the next round start automatically.
+
+Settings apply immediately and save in local browser storage when available. Choose HUD size, crosshair color, movement effects, graphics mode, master volume, FPS and kill feed visibility, or mouse and stick sensitivity. Restore defaults uses your system motion preference. The HUD shows unlimited ammo (∞), dimmed slots for missing pickups, team flag states and at most three recent eliminations. Low health turns the numbers red.
 
 ## Skyrail routes and supplies
 
@@ -30,7 +40,7 @@ Follow the lit edges around the central gap. Shift dashes in the direction of yo
 
 Right-click with the shock rifle to send out an orb, then fire a beam through it for an area blast. The rocket launcher's alternate shot spreads three smaller rockets across a lane and takes longer to recover. Blasts push pilots, including the shooter. An elimination restores 25 HP to a living attacker, up to 100 HP.
 
-The game follows the system's reduced motion preference for camera roll, dash effects and recoil.
+Reduce motion limits camera roll, dash effects, recoil and menu transitions.
 
 ## Play with another desktop on the same network
 
@@ -53,7 +63,18 @@ The game follows the system's reduced motion preference for camera roll, dash ef
 | Sniper zoom, shock orb, or triple salvo | Right mouse |
 | Detonate a shock orb | Hit it with a shock beam |
 | Scoreboard | Hold Tab |
-| Release mouse | Esc |
+| Match menu | Esc or mouse Back button |
+
+| Controller action | Standard gamepad |
+| --- | --- |
+| Move and aim | Left and right sticks |
+| Jump, double jump or wall bounce | A |
+| Dash | B |
+| Jetpack and grapple | Hold LB and RB respectively |
+| Fire and alternate fire | RT and LT |
+| Cycle acquired weapons | Y |
+| Scoreboard | Hold View |
+| Match menu | Menu |
 
 ## Development
 
@@ -63,7 +84,7 @@ The client predicts movement between server updates using the same movement code
 
 ## Graphics and audio
 
-The lobby graphics button toggles High and Fast. Both modes scale internal resolution independently of the HUD. Automatic selection starts on Fast for software WebGL or missing WebGL 2. With hardware acceleration it starts on High and can switch to Fast during play if reducing resolution fails to meet the 60 FPS target. Explicit `?quality=high` or `?quality=fast` keeps the selected renderer. For full-resolution captures, `?quality=native` disables adaptive scaling in High mode.
+The graphics setting offers Auto, Fast and High. You can switch between them without disconnecting. Both modes scale internal resolution independently of the HUD. Automatic selection starts on Fast for software WebGL or missing WebGL 2. With hardware acceleration it starts on High and can switch to Fast during play if reducing resolution fails to meet the 60 FPS target. Explicit `?quality=high` or `?quality=fast` keeps the selected renderer. For full-resolution captures, `?quality=native` disables adaptive scaling in High mode.
 
 High uses Three.js with a static shadow map, environment reflections, particle trails, light shafts and a bloom pass. Fast rasterizes textured geometry with a depth buffer and uses pre-rendered suit and weapon images, baked light and shadows, and lighter particles and glow. The live FPS meter measures browser animation frames. Performance depends on the browser, hardware and workload.
 
@@ -82,3 +103,9 @@ Turn on sound in the lobby before joining. The announcer calls the countdown, fi
 Each voice line plays to completion. The announcer prioritizes round transitions and time warnings, then medals and flag reports. Equal priorities keep their original order. Combat sounds dip about 5 dB during speech, with an additional 4 dB cut around 2.25 kHz.
 
 The game ships with both mixed banks and a cue sheet. See [the complete audio credits](CREDITS.md) for all 35 effects, 31 voice lines, license terms, original recordings, hashes and rebuild instructions. Retain attribution when sharing the game. The assembled announcer bank is licensed under CC BY-SA 4.0.
+
+### Interface assets and browser tests
+
+With Playwright installed as above, run `node tools/menus.cjs` against the running game. Set `ORIGIN` and `CHROMIUM` as needed. The smoke test checks mouse and keyboard flows, simulated standard gamepad input, browser storage, audio feedback and a live room.
+
+The interface uses locally subsetted [Barlow](https://github.com/jpt/barlow) and Barlow Condensed by the Barlow Project Authors under the [SIL Open Font License 1.1](public/fonts/OFL.txt). The menu portrait is original AI-generated artwork. The map preview comes from the game renderer. Interface ticks and transitions are synthesized in `public/audio.js`.

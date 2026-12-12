@@ -20,7 +20,7 @@ async function run(browser) {
   await page.click('#play',{timeout:60000});
   await page.waitForSelector('body[data-screen="playing"]',{timeout:60000});
   await page.waitForTimeout(2500);
-  const mode=await page.locator('#quality').textContent();
+  const mode=await page.evaluate(()=>document.getElementById('fast-layer')?'Fast':'High');
   await page.evaluate(()=>frameTimes.length=0);
   const duration=Number(process.env.SECONDS_TO_TEST||30);
   const end=Date.now()+duration*1000;
@@ -57,8 +57,8 @@ async function run(browser) {
     await page.mouse.up();
   }
   const data=await page.evaluate(()=>{
-    const canvas=document.getElementById('fast-layer')||document.getElementById('world');
-    return {times:frameTimes,buffer:[canvas.width,canvas.height],mode:document.getElementById('quality').textContent};
+    const canvas=document.querySelector('.render-layer');
+    return {times:frameTimes,buffer:[canvas.width,canvas.height],mode:canvas.id==='fast-layer'?'Fast':'High'};
   });
   const t=data.times, total=t.at(-1)-t[0];
   const ms=t.slice(1).map((time,i)=>time-t[i]).sort((a,b)=>a-b);

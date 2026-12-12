@@ -1,7 +1,9 @@
+import {readSettings, stick} from './preferences.js';
+import {createMenus} from './menus.js';
 import { Predictor } from './prediction.js';
 import { dashCooldown, runSpeed, hookTarget } from '../shared/movement.js';
 import { CallFeed } from './announcer.js';
-import { announce, setSound, sound, wakeSound, thrust } from './audio.js';
+import { announce, setVolume, menuSound, sound, wakeSound, thrust } from './audio.js';
 
 const predictor = new Predictor();
 const feed = new CallFeed();
@@ -15,40 +17,50 @@ const lastTap = new Map();
 const view = { yaw: 0, pitch: 0, weapon: 2, zoom: false, moving: false, firing: false };
 const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
 const url = new URL(location.href);
-let room = url.searchParams.get('room')?.trim().toUpperCase();
-if (!/^[A-Z0-9-]{3,24}$/.test(room || '')) {
-  if (url.searchParams.has('room')) $('lobby-feedback').textContent = 'That room code is invalid. Play to start a new room.';
-  const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-  room = Array.from(crypto.getRandomValues(new Uint8Array(6)), n => alphabet[n % alphabet.length]).join('');
+const validRoom=code=>/^[A-Z0-9-]{3,24}$/.test(code);
+function generateCode() {
+  const alphabet='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  return Array.from(crypto.getRandomValues(new Uint8Array(6)), n=>alphabet[n%alphabet.length]).join('');
 }
-url.searchParams.set('room', room);
-history.replaceState(null, '', url);
-$('room-code').textContent = room;
+let room=url.searchParams.get('room')?.trim().toUpperCase();
+if (!validRoom(room)) {
+  if (url.searchParams.has('room')) $('lobby-feedback').textContent='Invalid code. A new room code is ready.';
+  room=generateCode();
+}
+let storage;
+try { storage=window.localStorage; } catch { /* Private browsing */ }
+const settings=readSettings(storage,motionPreference.matches);
+const readyLabel=validRoom(room)&&url.searchParams.get('room')?.toUpperCase()===room?'Join match':'Play now';
+$('room').value=room;
+$('callsign').value=storage?.getItem('twin-spire-name')||'Pilot';
 
-function preference(key, fallback) {
-  try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; }
+function acceptSetup(leaving=false) {
+  const code=$('room').value.trim().toUpperCase();
+  if (!validRoom(code)&&!leaving) {
+    $('lobby-feedback').textContent='Enter 3–24 letters, digits or hyphens for the room code.';
+    $('room').focus();
+    return false;
+  }
+  if (validRoom(code)) room=code;
+  $('room').value=$('room-code').textContent=room;
+  url.searchParams.set('room',room);
+  history.replaceState(null,'',url);
+  const name=$('callsign').value.trim()||'Pilot';
+  $('profile').querySelector('span').textContent=$('callsign').value=name;
+  try { storage?.setItem('twin-spire-name',name); } catch { /* Session only */ }
+  return true;
 }
-
-function savePreference(key, value) {
-  try { localStorage.setItem(key, value); } catch { /* Private sessions can still play. */ }
-}
-
-$('callsign').value = preference('twin-spire-name', 'Pilot');
-let audible = preference('twin-spire-sound', 'on') === 'on';
-function updateSound() {
-  setSound(audible);
-  $('audio-toggle').setAttribute('aria-pressed', String(audible));
-  $('audio-toggle').querySelector('use').setAttribute('href', audible ? '#sound' : '#mute');
-  $('audio-toggle').querySelector('span').textContent = audible ? 'Sound on' : 'Sound off';
-}
-updateSound();
-$('audio-toggle').addEventListener('click', () => {
-  audible = !audible;
-  savePreference('twin-spire-sound', audible ? 'on' : 'off');
-  updateSound();
-  wakeSound();
-  if (audible) sound('switch', .55);
-});
+acceptSetup();
+$('new-room').onclick=()=>{
+  $('room').value=generateCode();
+  $('lobby-feedback').textContent='';
+  acceptSetup();
+};
+$('room').oninput=()=>{
+  $('lobby-feedback').textContent='';
+  const code=$('room').value.trim().toUpperCase();
+  if(validRoom(code)) $('room-code').textContent=code;
+};
 
 let inviteOrigin = location.origin;
 if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
@@ -56,30 +68,10 @@ if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
     if (config?.lanOrigin) inviteOrigin = new URL(config.lanOrigin).origin;
   }).catch(() => {});
 }
-let inviteReset;
-$('invite').addEventListener('click', async () => {
-  const link = new URL(location.pathname, inviteOrigin);
-  link.searchParams.set('room', room);
-  try {
-    await navigator.clipboard.writeText(link.href);
-    $('invite').querySelector('span').textContent = 'Invite copied';
-    clearTimeout(inviteReset);
-    inviteReset = setTimeout(() => { $('invite').querySelector('span').textContent = 'Copy invite'; }, 2000);
-  } catch {
-    $('invite-link').value = link.href;
-    $('invite-dialog').showModal();
-    $('invite-link').select();
-  }
-});
-$('controls-open').addEventListener('click', () => $('controls-dialog').showModal());
-for (const dialog of document.querySelectorAll('dialog')) {
-  dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
-  dialog.addEventListener('click', e => {
-    if (e.target === dialog) {
-      const rect = dialog.getBoundingClientRect();
-      if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) dialog.close();
-    }
-  });
+function invite() {
+  const link=new URL(location.pathname,inviteOrigin);
+  link.searchParams.set('room',room);
+  return link.href;
 }
 
 let world;
@@ -109,7 +101,10 @@ let noticeUntil = 0;
 let boardKey = '';
 let weaponShown = 0;
 let lastWheelAt = -Infinity;
-const locked = () => document.pointerLockElement === canvas;
+let padPlaying=false, boardOpen=false;
+const analog={forward:0,strafe:0};
+const mouseLocked=()=>document.pointerLockElement===canvas;
+const locked=()=>mouseLocked()||padPlaying;
 const controlling = () => locked() && state?.phase === 'playing' && self?.alive;
 
 function sendInput() {
@@ -118,8 +113,8 @@ function sendInput() {
   const now = performance.now();
   const input = {
     type: 'input',
-    forward: active ? Number(keys.has('KeyW')) - Number(keys.has('KeyS')) : 0,
-    strafe: active ? Number(keys.has('KeyD')) - Number(keys.has('KeyA')) : 0,
+    forward: active ? analog.forward || Number(keys.has('KeyW')) - Number(keys.has('KeyS')) : 0,
+    strafe: active ? analog.strafe || Number(keys.has('KeyD')) - Number(keys.has('KeyA')) : 0,
     yaw: view.yaw, pitch: view.pitch, weapon: view.weapon,
     fire: active && (buttons.fire || now < pulseUntil.fire),
     alt: active && (buttons.alt || now < pulseUntil.alt),
@@ -135,6 +130,7 @@ setInterval(() => { if (controlling()) sendInput(); }, 1000 / 30);
 
 function clearControls() {
   thrust(false);
+  analog.forward=analog.strafe=0;
   keys.clear();
   lastTap.clear();
   buttons = { fire: false, alt: false };
@@ -162,18 +158,29 @@ function requestMouse() {
 document.addEventListener('pointerlockerror', () => {
   $('lock-feedback').textContent = 'Mouse capture was interrupted. Click Resume to try again.';
 });
-document.addEventListener('pointerlockchange', () => {
+document.addEventListener('pointerlockchange',()=>{
   if (!locked()) clearControls();
   updatePanels();
 });
-window.addEventListener('blur', () => {
+function pause() {
+  padPlaying=false;
   clearControls();
-  if (locked()) document.exitPointerLock();
-});
-$('resume').addEventListener('click', () => { wakeSound(); requestMouse(); });
+  if (mouseLocked()) document.exitPointerLock();
+  updatePanels();
+}
+window.addEventListener('blur',pause);
+function resume(pad) {
+  wakeSound();
+  if (pad) {
+    padPlaying=true;
+    updatePanels();
+  } else requestMouse();
+}
 
 function showLobby(message = '') {
   announce([], true);
+  boardOpen=padPlaying=false;
+  $('feed').replaceChildren();
   const previousSocket = socket;
   socket = null;
   clearTimeout(connectTimer);
@@ -192,25 +199,25 @@ function showLobby(message = '') {
   if (locked()) document.exitPointerLock();
   if (previousSocket && previousSocket.readyState < WebSocket.CLOSING) previousSocket.close();
   $('callsign').disabled = false;
-  $('play').disabled = false;
-  $('play').querySelector('span').textContent = message ? 'Retry' : 'Play';
+  ready(true,message?'Retry':readyLabel);
   $('lobby-feedback').textContent = message;
   updatePanels();
 }
-$('leave').addEventListener('click', () => showLobby());
-$('join-form').addEventListener('submit', event => {
-  event.preventDefault();
+function ready(enabled,label) {
+  for(const id of ['play','join']) {
+    $(id).disabled=!enabled;
+    $(id).querySelector('span').textContent=label;
+  }
+}
+function start(pad) {
   if (displayFailed) { location.reload(); return; }
-  if (socket || !world) return;
-  const name = $('callsign').value.trim() || 'Pilot';
-  $('callsign').value = name;
-  $('callsign').blur();
-  savePreference('twin-spire-name', name);
+  if (socket||!world||!acceptSetup()) return;
+  const name=$('callsign').value;
   wakeSound();
-  $('lobby-feedback').textContent = '';
-  $('callsign').disabled = true;
-  $('play').disabled = true;
-  $('play').querySelector('span').textContent = 'Joining…';
+  $('lobby-feedback').textContent='';
+  $('callsign').disabled=true;
+  ready(false,'Joining…');
+
   const endpoint = new URL('/socket', location.href);
   endpoint.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   endpoint.searchParams.set('room', room);
@@ -219,7 +226,7 @@ $('join-form').addEventListener('submit', event => {
   try { connection = new WebSocket(endpoint); }
   catch { showLobby('Could not open a connection. Confirm the server is running and retry.'); return; }
   socket = connection;
-  requestMouse();
+  resume(pad);
   connectTimer = setTimeout(() => { if (socket === connection && !self) showLobby('The room did not answer. Check the server and retry.'); }, 12000);
   connection.addEventListener('message', ({ data }) => {
     if (connection !== socket) return;
@@ -236,7 +243,7 @@ $('join-form').addEventListener('submit', event => {
   });
   connection.addEventListener('close', () => { if (connection === socket) showLobby('Disconnected from the room. Retry to rejoin the match.'); });
   connection.addEventListener('error', () => { if (connection === socket) showLobby('Could not reach the room. Check the server and retry.'); });
-});
+}
 
 function showWeapon() {
   if (weaponShown === view.weapon) return;
@@ -266,7 +273,18 @@ function selectWeapon(number) {
 }
 
 document.addEventListener('keydown', event => {
-  if (!locked() || !self) return;
+  if (!locked() || !self || event.defaultPrevented || state.phase==='results') return;
+  if (event.code==='Escape') {
+    if (tabHeld) {
+      tabHeld=false;
+      updatePanels();
+      event.preventDefault();
+      return;
+    }
+    event.preventDefault();
+    pause();
+    return;
+  }
   if (event.code === 'Tab') {
     event.preventDefault();
     tabHeld = true;
@@ -308,12 +326,13 @@ document.addEventListener('keyup', event => {
   if (keys.delete(event.code)) sendInput();
 });
 document.addEventListener('mousemove', event => {
-  if (!controlling()) return;
-  const sensitivity = view.zoom ? .00072 : .0022;
+  if (!mouseLocked() || !controlling()) return;
+  const sensitivity=(view.zoom ? .00072 : .0022)*settings.sensitivity/100;
   view.yaw -= event.movementX * sensitivity;
   view.pitch = Math.max(-1.48, Math.min(1.48, view.pitch - event.movementY * sensitivity));
 });
 function mouseButton(event, pressed) {
+  if (event.button===3 && pressed && controlling()) { pause(); return; }
   if ((!controlling() && pressed) || ![0, 2].includes(event.button)) return;
   if (pressed) event.preventDefault();
   const key = event.button === 0 ? 'fire' : 'alt';
@@ -373,6 +392,8 @@ function receiveState(next) {
   if (clock.textContent !== digits) clock.textContent = digits;
   clock.classList.toggle('urgent', seconds <= 30);
   $('count').textContent = state.countdown ? Math.ceil(state.countdown) : '';
+  if (freshRound) $('feed').replaceChildren();
+  $('pause-timer').textContent=digits;
   const spawned = freshRound || (!oldSelf?.alive && self.alive);
   predictor.sync(self, performance.now(), spawned || !self.alive);
   if (spawned) {
@@ -424,6 +445,7 @@ function receiveState(next) {
     }
     state.score.forEach((score, team) => { if (score > previous.score[team]) showNotice(teamNames[team] + ' team captured', 'score'); });
     const knownEffects = new Set(previous.effects.map(fx => fx.id));
+    const fallen=new Set();
     for (const fx of state.effects) if (!knownEffects.has(fx.id)) {
       if (fx.kind === 'pickup') {
         if (fx.owner === id) {
@@ -432,13 +454,18 @@ function receiveState(next) {
         }
         playAction(fx,fx.item === 'health' ? 'health' : 'weapon',self,false);
       } else if (fx.kind === 'impact') {
+        if (fx.lethal) {
+          fallen.add(fx.victim);
+          elimination(state.players[fx.owner], state.players[fx.victim]);
+        }
         if (fx.victim !== id) playAction({...fx, owner:fx.victim}, fx.lethal ? 'eliminated' : 'hurtOther', self, false);
         if (fx.owner === id && fx.victim !== id) {
           hitUntil = performance.now() + (fx.lethal ? 350 : 180);
           $('hit-marker').classList.toggle('lethal', fx.lethal);
           $('hit-number').textContent = fx.amount;
-          if (fx.lethal) showNotice('Eliminated  /  ' + state.players[fx.victim].name, 'frag');
-          else sound('confirm');
+          if (!fx.lethal) sound('confirm');
+          else if (settings.feed==='On') sound('frag');
+          else showNotice('Eliminated  /  ' + state.players[fx.victim].name, 'frag');
         }
       } else {
         playAction(fx, fx.orb ? 'orbBlast' : fx.kind, self, fx.kind !== 'blast' && fx.kind !== 'combo');
@@ -446,6 +473,9 @@ function receiveState(next) {
           playAction({x:fx.ex,y:fx.ey,z:fx.ez},fx.kind==='beam'?'arc':'ricochet',self,false);
         }
       }
+    }
+    for(const p of state.players) {
+      if(previous.players[p.id]?.alive && !p.alive && !fallen.has(p.id)) elimination(null,p);
     }
   }
   if (state.phase === 'results' && previous?.phase !== 'results') clearControls();
@@ -460,6 +490,7 @@ function receiveState(next) {
   $('vitals').className = self.team ? 'blue' : 'red';
   const hp = Math.max(0, Math.ceil(self.hp));
   $('hp').textContent = hp;
+  $('vitals').classList.toggle('critical',hp<=30);
   const track = document.querySelector('.health-track');
   track.setAttribute('aria-valuenow', hp);
   track.firstElementChild.style.width = Math.min(100, hp) + '%';
@@ -475,7 +506,13 @@ function updateBoard(results) {
   const title = results && state.winner != null ? teamNames[state.winner] + ' team wins' : 'Scoreboard';
   $('board-title').textContent = title;
   $('board-kicker').textContent = results ? 'Round complete' : 'Capture the flag';
-  $('board-footer').textContent = results ? 'Next round in ' + Math.max(1, Math.ceil(state.remaining)) + 's' : 'Release Tab to close';
+  $('board-clock').textContent=results ? 'Final' : $('clock').textContent;
+  $('board-footer').textContent=results ? 'Next round in '+Math.max(1,Math.ceil(state.remaining))+'s' :
+    boardOpen?'Match live · First to 3':document.body.classList.contains('gamepad')?'Release View to close':'Release Tab to close';
+  // Retain mouse capture when play continues automatically across rounds.
+  if (results && mouseLocked()) $('board-footer').textContent+='   ·   Esc to release mouse';
+  $('board-back').hidden=!(boardOpen || (results && !mouseLocked()));
+  $('board-back').querySelector('span').textContent=results?'Leave match':'Back';
   const roster = results ? state.finalStandings : state.players;
   const key = JSON.stringify([results, state.score, id, roster.map(p => [p.id, p.team, p.name, p.bot, p.captures, p.kills, p.deaths])]);
   if (boardKey === key) return;
@@ -485,10 +522,12 @@ function updateBoard(results) {
     $('board-' + name + '-score').textContent = state.score[team];
     const rows = roster.filter(p => p.team === team).sort((a, b) => b.captures - a.captures || b.kills - a.kills || a.deaths - b.deaths || a.id - b.id).map(p => {
       const row = document.createElement('tr');
-      const isSelf = !results && p.id === id;
+      const isSelf = p.id === id && (!results || (!p.bot && p.name===self.name));
       row.classList.toggle('self', isSelf);
       const playerName = row.insertCell();
-      playerName.textContent = p.name;
+      const name=document.createElement('span');
+      name.textContent=p.name;
+      playerName.append(name);
       playerName.title = p.name;
       if (p.bot || isSelf) {
         const tag = document.createElement('small');
@@ -502,37 +541,138 @@ function updateBoard(results) {
   }
 }
 
-function updatePanels() {
-  const results = state?.phase === 'results';
-  const mode = !self ? 'lobby' : results ? 'results' : locked() ? 'playing' : 'pause';
-  const oldMode = document.body.dataset.screen;
-  if (mode !== oldMode) {
-    document.body.dataset.screen = mode;
-    $('menu-location').textContent = mode === 'pause' ? 'Match menu' : 'Private lobby';
+function elimination(killer,victim) {
+  if (settings.feed==='Off') return;
+  const row=document.createElement('li');
+  function player(p) {
+    const child=document.createElement('span');
+    child.className=p.team?'blue':'red';
+    child.textContent=p.id===id?'You':p.name;
+    row.append(child);
   }
-  $('lobby').hidden = mode !== 'lobby';
-  $('pause').hidden = mode !== 'pause';
-  if (mode === 'pause' && oldMode !== mode) $('resume').focus({ preventScroll: true });
-  $('hud').hidden = mode !== 'playing';
-  $('scores').hidden = !(results || (mode === 'playing' && tabHeld));
-  $('respawn-panel').hidden = mode !== 'playing' || self?.alive || tabHeld;
-  $('crosshair').hidden = !self?.alive;
-  $('scope').hidden = !controlling() || !view.zoom;
-  if (!$('scores').hidden) updateBoard(results);
+  if(killer && killer!==victim) player(killer);
+  const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  icon.setAttribute('class','icon');
+  icon.innerHTML='<use href="#i-kill"/>';
+  row.append(icon);
+  player(victim);
+  row.classList.toggle('personal',killer?.id===id||victim.id===id);
+  const list=$('feed');
+  list.prepend(row);
+  if(list.childElementCount>3) list.lastElementChild.remove();
+  setTimeout(()=>row.remove(),4700);
+}
+
+function closeBoard() {
+  if (state?.phase==='results') {
+    if (mouseLocked()) document.exitPointerLock();
+    else showLobby();
+    return;
+  }
+  boardOpen=tabHeld=false;
+  updatePanels();
+  if (!locked()) $('view-scores').focus({preventScroll:true});
+}
+
+function updatePanels() {
+  const results=state?.phase==='results';
+  const mode=!self?'lobby':results?'results':locked()?'playing':'pause';
+  const oldMode=document.body.dataset.screen;
+  if (mode!==oldMode) {
+    document.body.dataset.screen=mode;
+    boardOpen=false;
+    menus.mode(mode);
+    if (mode==='pause') menuSound('back');
+  }
+  const board=results || boardOpen || (mode==='playing'&&tabHeld);
+  const opened=board && $('scores').hidden;
+  document.body.toggleAttribute('data-board',board);
+  $('scores').hidden=!board;
+  $('hud').hidden=mode!=='playing'||board;
+  $('respawn-panel').hidden=mode!=='playing'||self?.alive||board;
+  $('crosshair').hidden=!self?.alive;
+  $('scope').hidden=!controlling()||!view.zoom;
+  if(board) {
+    updateBoard(results);
+    if((opened||mode!==oldMode||document.activeElement===document.body)&&!$('board-back').hidden) $('board-back').focus({preventScroll:true});
+  }
+}
+
+let previousButtons=[], lastDirection='', repeatAt=0, padsAvailable=true;
+function pollController(now,dt) {
+  if (!padsAvailable) return;
+  let pad;
+  try {
+    pad=Array.from(navigator.getGamepads?.()||[]).find(p=>p?.connected);
+  } catch {
+    // Embedded previews may deny gamepad access. Keep the keyboard and mouse live.
+    padsAvailable=false;
+  }
+  if (!pad) {
+    if (padPlaying) pause();
+    else if (previousButtons.length) clearControls();
+    if (previousButtons.length) menus.device(false);
+    previousButtons=[];
+    return;
+  }
+  const pressed=pad.buttons.map(b=>b.pressed||b.value>.5);
+  const down=i=>pressed[i]&&!previousButtons[i];
+  const x=stick(pad.axes[0]),y=stick(pad.axes[1]);
+  const dir=pressed[12]||y<-.36?'up':pressed[13]||y>.36?'down':
+    pressed[14]||x<-.36?'left':pressed[15]||x>.36?'right':'';
+  if (state?.phase==='playing' && locked()) {
+    if(down(9)) pause();
+    else if (padPlaying||analog.forward||analog.strafe||previousButtons.some(Boolean)||x||y||pressed.some(Boolean)||stick(pad.axes[2])||stick(pad.axes[3])) {
+      menus.device(true);
+      if(tabHeld!==Boolean(pressed[8])) {tabHeld=Boolean(pressed[8]); updatePanels();}
+      analog.forward=-y;
+      analog.strafe=x;
+      if(controlling()) {
+        const speed=Math.min(.05,dt)*3.5*settings.stick/100*(view.zoom ? .35 : 1);
+        view.yaw-=stick(pad.axes[2])*speed;
+        view.pitch=Math.max(-1.48,Math.min(1.48,view.pitch-stick(pad.axes[3])*speed));
+        if(down(3)) {
+          const slots=self.inventory;
+          selectWeapon(slots[(slots.indexOf(view.weapon)+1)%slots.length]);
+        }
+        if(down(0)) jump=true;
+        if(down(1)) dodge='dash';
+        for(const [i,key] of [[4,'KeyE'],[5,'KeyQ']]) {
+          if(pressed[i]) keys.add(key);
+          else if(previousButtons[i]) keys.delete(key);
+        }
+        for(const [i,key] of [[6,'alt'],[7,'fire']]) {
+          if(pressed[i]||previousButtons[i]) buttons[key]=Boolean(pressed[i]);
+        }
+        view.zoom=view.weapon===1&&buttons.alt;
+        if(jump||dodge||pressed.some((v,i)=>v!==previousButtons[i])) sendInput();
+      }
+    }
+  } else {
+    const command=down(1)?'cancel':down(0)?'select':down(9)?'start':down(2)?'erase':'';
+    if(command) menus.command(command);
+    else if (dir&&(dir!==lastDirection||now>=repeatAt)) {
+      menus.command(dir);
+      repeatAt=now+(dir===lastDirection?125:335);
+    }
+  }
+  lastDirection=dir;
+  previousButtons=pressed;
 }
 
 let lastFrame = performance.now();
 function draw(now) {
   const dt = Math.max(0, (now - lastFrame) / 1000);
   lastFrame = now;
-  view.moving = Boolean(controlling() && keys.size);
+  pollController(now,dt);
+  view.moving = Boolean(controlling() && (keys.size||analog.forward||analog.strafe));
   view.firing = Boolean(controlling() && now < fireUntil);
   if (noticeUntil && now >= noticeUntil) { $('announcement').textContent = ''; noticeUntil = 0; }
   if (damageUntil) {
     $('damage').style.opacity = Math.max(0, (damageUntil - now) / 230);
     if (damageUntil <= now) damageUntil = 0;
   }
-  view.reduceMotion = motionPreference.matches;
+  view.reduceMotion = settings.motion==='On';
   view.body = controlling() ? predictor.predict(self, state.time, now) : self;
   if (self) {
     if (!fpsTime) fpsTime=now;
@@ -557,36 +697,18 @@ function draw(now) {
     $('mobility').classList.toggle('boost', speed > runSpeed + .5);
     const status = body.hook?'Grapple':body.jet?'Jetpack':now < dashUntil ? 'Dashing' : !self.grounded ? (self.airJump ? 'Airborne' : 'Double jump') : 'Dash';
     if ($('dash-state').textContent !== status) $('dash-state').textContent = status;
-    $('rush').style.opacity = motionPreference.matches ? 0 : Math.max(0, (dashUntil - now) / 245);
+    $('rush').style.opacity = view.reduceMotion ? 0 : Math.max(0, (dashUntil - now) / 245);
     $('hit-marker').hidden = now >= hitUntil;
     $('crosshair').classList.toggle('fired', view.firing);
   }
-  world.draw(state, id, view, !state && motionPreference.matches ? 0 : dt);
-  if (world.overBudget && automatic) switchToFast();
+  if (state && world) {
+    world.draw(state,id,view,dt);
+    if (world.overBudget && automatic) setRenderer('fast');
+  }
   requestAnimationFrame(draw);
 }
 
-let automatic = !url.searchParams.has('quality');
-// Keep the pointer-lock target and WebSocket alive during an automatic switch.
-async function switchToFast() {
-  automatic=false;
-  const layer=document.createElement('canvas');
-  layer.id='fast-layer';
-  layer.setAttribute('aria-hidden','true');
-  try {
-    const {createWorld}=await import('./fast.js');
-    const fallback=await createWorld(layer);
-    canvas.after(layer);
-    fallback.draw(state,id,view,0);
-    world.dispose();
-    world=fallback;
-    $('quality').textContent='Graphics · Fast';
-  } catch(error) {
-    layer.remove();
-    console.warn('Unable to switch graphics mode',error);
-  }
-}
-
+let automatic=false, renderer='', layer, generation=0;
 function softwareOnly() {
   const probe=document.createElement('canvas').getContext('webgl2');
   if (!probe) return true;
@@ -596,28 +718,68 @@ function softwareOnly() {
   return /swiftshader|llvmpipe|software|softpipe/i.test(name);
 }
 
-async function startDisplay() {
+
+// Keep the pointer lock target stable across live renderer changes.
+async function setRenderer(requested) {
+  const token=++generation;
+  automatic=false;
+  const fast=requested==='fast'||(requested==='auto'&&softwareOnly());
+  const next=fast?'fast':'high';
+  if(next===renderer) {
+    automatic=requested==='auto'&&!fast;
+    return;
+  }
+  const replacement=document.createElement('canvas');
+  replacement.className='render-layer';
+  replacement.setAttribute('aria-hidden','true');
   try {
-    const quality=url.searchParams.get('quality');
-    const fast=quality==='fast'||(!['high','native'].includes(quality)&&softwareOnly());
-    const {createWorld}=fast?await import('./fast.js'):await import('./world.js');
-    world=await createWorld(canvas);
-    const button=$('quality');
-    button.textContent=fast?'Graphics · Fast':'Graphics · High';
-    button.hidden=false;
-    button.onclick=()=>{
-      url.searchParams.set('quality',world.dispose?'fast':'high');
-      location.assign(url);
-    };
-    world.draw(null, null, view, 0);
-    $('play').disabled = false;
-    requestAnimationFrame(draw);
+    const module=fast?await import('./fast.js'):await import('./world.js');
+    if(token!==generation) return;
+    const fresh=await module.createWorld(replacement);
+    if(token!==generation) {fresh.dispose?.();return;}
+    layer?.remove();
+    world?.dispose?.();
+    replacement.id=fast?'fast-layer':'high-layer';
+    canvas.after(replacement);
+    layer=replacement;
+    world=fresh;
+    renderer=next;
+    automatic=requested==='auto'&&!fast;
+    displayFailed=false;
+    if (!socket) ready(true,readyLabel);
+    if (!self && !document.body.dataset.page && !document.activeElement.matches('input')) menus.show();
   } catch (error) {
-    console.error('Arena display could not start', error);
-    displayFailed = true;
-    $('play').disabled = false;
-    $('play').querySelector('span').textContent = 'Retry';
-    $('lobby-feedback').textContent = 'The arena display could not start. Try Fast graphics or reload the game.';
+    if(token!==generation) return;
+    console.warn('Display unavailable',error);
+    if (!fast) {
+      $('saved').textContent='High unavailable · Using Fast';
+      return setRenderer('fast');
+    }
+    if(!world) {
+      displayFailed=true;
+      ready(true,'Retry');
+      $('lobby-feedback').textContent='Arena unavailable. Reload to retry.';
+    }
   }
 }
-startDisplay();
+
+function apply(key) {
+  setVolume(settings.volume);
+  $('fps').hidden=settings.fps==='Off';
+  $('feed').hidden=settings.feed==='Off';
+  if ($('feed').hidden) $('feed').replaceChildren();
+  document.body.classList.toggle('still',settings.motion==='On');
+  document.documentElement.style.setProperty('--hud-scale',({Small:.85,Normal:1,Large:1.18})[settings.size]);
+  document.documentElement.style.setProperty('--reticle',({White:'#fff',Amber:'#ffbc4b',Mint:'#56ffbd'})[settings.reticle]);
+  if (key==='quality') {
+    url.searchParams.delete('quality');
+    history.replaceState(null,'',url);
+    setRenderer(settings.quality.toLowerCase());
+  }
+}
+const menus=createMenus(settings,{apply,start,resume,invite,acceptSetup,closeBoard,
+  leave:()=>showLobby(),scores:()=>{boardOpen=true;updatePanels();}});
+apply();
+const quality=url.searchParams.get('quality');
+setRenderer(['fast','high','native'].includes(quality)?quality:settings.quality.toLowerCase());
+requestAnimationFrame(draw);

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="143" height="89">
+ <filter id="wear">
+   <feTurbulence type="fractalNoise" baseFrequency=".36 .8" numOctaves="3" stitchTiles="stitch"/>
+   <feComponentTransfer><feFuncA type="linear" slope="10" intercept="-2.6"/></feComponentTransfer>
+ </filter>
+ <rect width="100%" height="100%" filter="url(#wear)"/>
+</svg>

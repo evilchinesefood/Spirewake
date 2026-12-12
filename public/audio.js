@@ -2,7 +2,7 @@ import {cues, calls} from './cues.js';
 import {Announcer} from './announcer.js';
 
 let context, master, combat, duck, presence, jet, thrusting;
-let enabled = true;
+let enabled = true, level = .86;
 const load = path => fetch(path).then(r => r.ok ? r.arrayBuffer() : null).catch(() => null);
 const bytes = load('/sounds.mp3');
 const voiceBytes = load('/announcer.mp3');
@@ -50,10 +50,11 @@ export function announce(keys, reset = false) {
   if (enabled && voices) announcer.enqueue(keys);
 }
 
-export function setSound(value) {
-  enabled = value;
+export function setVolume(percent) {
+  level = .86 * percent / 100;
+  enabled = level > 0;
   if (!enabled) announcer.clearPending();
-  if (master) master.gain.setTargetAtTime(enabled ? .86 : 0, context.currentTime, .02);
+  if (master) master.gain.setTargetAtTime(level, context.currentTime, .02);
 }
 
 export function wakeSound() {
@@ -64,7 +65,7 @@ export function wakeSound() {
       if (!Context) return;
       context = new Context();
       master = context.createGain();
-      master.gain.value = .86;
+      master.gain.value = level;
       const trim = context.createGain();
       trim.gain.value = .84;
       master.connect(compress(-5,16,.14)).connect(trim).connect(context.destination);
@@ -116,5 +117,31 @@ export function thrust(active) {
     jet.gain.gain.setTargetAtTime(.0001,context.currentTime,.027);
     jet.source.stop(context.currentTime+.12);
     jet=null;
+  }
+}
+
+// Short descending metal ticks, independent of the combat ducking bus.
+const ticks = {hover:[740,420,.046,.045], select:[400,115,.11,.115],
+  open:[180,480,.15,.08], back:[320,82,.15,.09]};
+let lastTick = -Infinity;
+export function menuSound(key) {
+  if (!enabled) return;
+  if (key !== 'hover') wakeSound();
+  if (!context || (key==='hover' && context.state!=='running')) return;
+  const now=context.currentTime;
+  if (key==='hover' && now-lastTick<.065) return;
+  lastTick=now;
+  const [from,to,duration,level]=ticks[key];
+  for (const multiple of [1,2.71]) {
+    const tone=context.createOscillator(), gain=context.createGain();
+    tone.type='triangle';
+    tone.frequency.setValueAtTime(from*multiple,now);
+    tone.frequency.exponentialRampToValueAtTime(to*multiple,now+duration);
+    gain.gain.setValueAtTime(0,now);
+    gain.gain.linearRampToValueAtTime(level/multiple,now+.003);
+    gain.gain.exponentialRampToValueAtTime(.0001,now+duration);
+    tone.connect(gain).connect(master);
+    tone.start(now);
+    tone.stop(now+duration);
   }
 }
