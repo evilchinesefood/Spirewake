@@ -1,3 +1,5 @@
+import {discharges} from './art/discharges.js';
+import {barrelParticles} from './art/high-particles.js';
 import {lighting,atmosphere,shock,fire,ion} from './art/furnace.js';
 import {groundEffects} from './art/embers.js';
 import {loads} from './art/foundry.js';
@@ -177,6 +179,8 @@ export async function createWorld(canvas) {
   const handScene=new T.Scene(), handCam=new T.PerspectiveCamera(57,1,.02,3);
   const lightsFX=lighting(scene,handScene,camera);
   const rail=skyrail(arena,scene,lightsFX);
+  const muzzleFX=barrelParticles(scene),freshShots=discharges();
+  const tip=new T.Vector3(),aim=new T.Vector3();
   const burns=groundEffects(scene),air=atmosphere(scene);
   arena.traverse(o=>{
     if (o.isMesh && o.material.isMeshStandardMaterial) o.castShadow=o.receiveShadow=true;
@@ -307,6 +311,29 @@ export async function createWorld(canvas) {
     }
   }
 
+  function emitShots(state,localId,view,drawHands){
+    for(const event of freshShots(state)){
+      const player=state.players[event.owner],own=event.owner===localId;
+      if(!player)continue;
+      if(own){
+        if(!drawHands)continue;
+        tip.copy(origin);
+      }else{
+        const soldier=soldiers.get(event.owner);
+        if(!soldier?.group.visible)continue;
+        soldier.joints.gun.localToWorld(tip.set(0,.028,muzzleZ[soldier.weapon]*.71));
+        if(camera.position.distanceToSquared(tip)>45*45)continue;
+      }
+      if(event.kind==='beam'||event.kind==='sniper') {
+        aim.set(event.ex,event.ey,event.ez).sub(tip);
+      }else{
+        const {pitch,yaw}=player,cp=Math.cos(pitch);
+        aim.set(-Math.sin(yaw)*cp,Math.sin(pitch),-Math.cos(yaw)*cp);
+      }
+      muzzleFX.emit(event,tip,aim,own?(view.body||player):player,own,resolution);
+    }
+  }
+
   function combat(state,localId,dt) {
     const present=new Set();
 
@@ -397,7 +424,7 @@ export async function createWorld(canvas) {
     for(const shot of shots.values())discard(shot.group);
     for(const fx of effects.values())discard(fx.group);
     shots.clear();effects.clear();pickups.clear();
-    rail.reset();burns.reset();recoil=0;fired=false;
+    rail.reset();burns.reset();muzzleFX.reset();recoil=0;fired=false;
   }
 
   function preview(dt) {
@@ -424,7 +451,7 @@ export async function createWorld(canvas) {
     elapsed+=dt;
     const me=state?.players.find(p=>p.id===localId);
     let drawHands=false;
-    if(!me){preview(dt);lightsFX.begin(resolution);}
+    if(!me){preview(dt);lightsFX.begin(resolution);freshShots(null);}
     else {
       const roundChanged=lastRound!==state.round||roundTime>state.time;
       roundTime=state.time;
@@ -483,8 +510,10 @@ export async function createWorld(canvas) {
       if(me.alive&&recoil>.015)lightsFX.offer(origin,muzzle.material.color,recoil*21,5.25);
       avatars(state,localId,dt);
       objective(state,localId);
-      combat(state,localId,dt);
       drawHands=me.alive&&!view.zoom&&state.phase==='playing';
+      muzzleFX.begin(dt,drawHands);
+      emitShots(state,localId,view,drawHands);
+      combat(state,localId,dt);
     }
     wasPlaying=Boolean(me);
     camera.updateProjectionMatrix();
@@ -492,6 +521,7 @@ export async function createWorld(canvas) {
     flags.forEach((f,i)=>waveFlag(f,elapsed+i));
     rail.draw(me?state:null,view,camera,me,elapsed,dt,soldiers,resolution);
     lightsFX.finish();
+    muzzleFX.flush(canvas.height);
     burns.step(dt);air(elapsed,resolution);
     post.begin(camera,me?soldiers:null,resolution);
     renderer.clear();

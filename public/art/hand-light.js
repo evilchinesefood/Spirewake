@@ -30,13 +30,11 @@ export function handLight(kit,images){
     const image=images['gun'+i];
     sets[i]=[image,reflection(image,false),reflection(image,true)];
   }
-  const flash=document.createElement('div');
   let weapon=0;
   return (gun,kick,eye,yaw,light)=>{
     if(gun!==weapon){
       weapon=gun;
-      kit.replaceChildren(...sets[gun],flash);
-      flash.style.color=['','#cc99ff','#42eaff','#ff872c'][gun];
+      kit.replaceChildren(...sets[gun]);
     }
     const [,ice,fire]=sets[gun],vault=Math.abs(eye.z)>37&&Math.abs(eye.x)<8;
     const fill=.5+.5*Math.cos(yaw*2.1+eye.x*.25);
@@ -45,6 +43,5 @@ export function handLight(kit,images){
     const warm=(vault?.38:.1)+.2*(1-fill)+r/290+(gun===3?kick*.5:0);
     ice.style.opacity=Math.round(Math.min(.93,cool)*20)/20;
     fire.style.opacity=Math.round(Math.min(.9,warm)*20)/20;
-    flash.style.opacity=kick<.02?0:kick;
   };
 }

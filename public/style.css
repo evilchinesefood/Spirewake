@@ -361,10 +361,8 @@ h1 i{margin-left:.17em}
   .board{font-size:.8em}
 }
 /* Fast mode renders the foreground independently of the dynamic world resolution. */
-body[data-screen=lobby] :is(.view-model,.render-layer){display:none}
+body[data-screen=lobby] :is(.view-model,.barrel-fx,.render-layer){display:none}
 .view-model{position:fixed;left:calc(50% - 5vh);top:43vh;width:95vh;height:57vh;contain:strict;pointer-events:none;will-change:transform;transform-origin:51vh 55vh}
 .view-model img{position:absolute;left:5vh;top:-43vh;transform:translateX(-50%);height:100vh;width:auto;max-width:none}
-.view-model div{position:absolute;left:20.5vh;top:20.5vh;width:39vh;height:39vh;transform:translate(-50%,-50%);background:radial-gradient(ellipse,white 0%,currentColor 6%,transparent 62%);opacity:0}
 .view-model canvas{position:absolute;inset:0;width:100%;height:100%}
-.view-model div::after,.view-model div::before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse closest-side,#fff 2%,currentColor 18%,transparent 94%);transform:rotate(-9deg) scale(1,.055)}
-.view-model div::before{transform:rotate(57deg) scale(.65,.08)}
+.barrel-fx{position:fixed;left:calc(50% - 20vh);top:35vh;width:60vh;height:60vh;pointer-events:none}

@@ -3,6 +3,9 @@
 const cyan='#42dfff', amber='#ff821f', violet='#bc8bff', gold='#ffcd63';
 const team=['#ff5740','#58caff'];
 const tau=Math.PI*2;
+// Match the handheld versions of the three weapon meshes.
+// suits.js ends the muzzle cap .056 m in front of the final collar.
+const tipOf=(gun,weapon)=>joint(gun,0,0,weapon===1?-.821:-.695);
 const saturate=n=>Math.max(0,Math.min(1,n));
 
 function joint(node,x=0,y=0,z=0){
@@ -82,7 +85,7 @@ export function fastEffects(){
     slot=0;seed=71;
   }
 
-  return function draw(ctx,r,state,id,view,pilots,dt,elapsed,scale,halo){
+  return function draw(ctx,r,state,id,view,pilots,dt,elapsed,scale,halo,shots,tip){
     if(!state)return;
     if(round!==state.round||local!==id||state.time<clock)reset();
     round=state.round;clock=state.time;local=id;
@@ -118,13 +121,42 @@ export function fastEffects(){
         s.x=at.x;s.y=at.y;s.z=at.z;
         s.vx=Math.sin(angle)*k;s.vz=Math.cos(angle)*k;
         s.vy=(random()-.17)*speed+lift;
-        s.gravity=gravity;s.life=.21+random()*.32;
+        s.discharge=false;s.gravity=gravity;s.life=.21+random()*.32;
         s.bins=palette(i%5?tone:'#ffe6ba');
       }
     }
     function pulse(at,tone,radius,duration,rise=0,vertical=false){
       if(pulses.length>=32)pulses.shift();
       pulses.push({x:at.x,y:at.y,z:at.z,tone,radius,duration,rise,vertical,start:elapsed});
+    }
+
+    // Remote bursts spawn at the actual barrel, then travel independently
+    // of the rig. They share the projectile pool and its per-pixel depth test.
+    for(const shot of shots){
+      if(shot.owner===id)continue;
+      const rig=pilots.rigs.get(shot.owner);
+      if(!rig?.group.visible)continue;
+      const m=rig.joints.gun.matrixWorld.elements;
+      const a=tipOf(rig.joints.gun,rig.weapon),k=project(a);
+      if(!k||k.z<.7||k.k<2)continue;
+      const rocket=shot.kind==='rocket'||shot.kind==='salvo';
+      const sniper=shot.kind==='sniper';
+      const tone=rocket?amber:shot.kind==='orb'||sniper?violet:cyan;
+      const spread=sniper?2.3:rocket?7:4.8;
+      const count=(rocket?26:18)*(low||k.k<6?.5:1);
+      for(let i=0;i<count;i++){
+        const p=pool[slot];slot=(slot+1)%cap;
+        const phi=i*2.4+random()*.5,speed=(.24+.76*random())*spread;
+        const u=Math.cos(phi)*speed,v=Math.sin(phi)*speed;
+        const d=i%3===0?.5+random()*1.8:2+random()*(sniper?15:8);
+        p.x=a.x;p.y=a.y;p.z=a.z;
+        p.vx=m[0]*u+m[4]*v-m[8]*d;
+        p.vy=m[1]*u+m[5]*v-m[9]*d;
+        p.vz=m[2]*u+m[6]*v-m[10]*d;
+        p.discharge=true;p.gravity=rocket?12:3;
+        p.life=.115+random()*(rocket?.2:.115);
+        p.bins=palette(i%3?tone:rocket||sniper?gold:'#e6fbff');
+      }
     }
 
     // Drive movement cues from the authoritative edges. A 20 Hz snapshot may
@@ -162,10 +194,9 @@ export function fastEffects(){
       if(boost&&p.nextDodge!==last?.nextDodge)scatter(at,cyan,17,4.8);
       if(!own){
         if(rig.flash){
-          const tip=joint(rig.joints.gun,0,0,rig.weapon===1?-.84:-.72);
-          const k=project(tip);
+          const k=project(tipOf(rig.joints.gun,rig.weapon));
           if(k&&k.z>.45){
-            const tone=rig.weapon===1?violet:rig.weapon===2?cyan:amber;
+            const tone=rig.weapon===1||rig.shotKind==='orb'?violet:rig.weapon===2?cyan:amber;
             const power=1-rig.shotTime/.086;
             halo(ctx,k.x,k.y,size(k,.62),tone,power);
             if(!low)halo(ctx,k.x,k.y,size(k,.88),tone,power*.64,.09);
@@ -204,7 +235,9 @@ export function fastEffects(){
     for(const q of state.projectiles){
       let trail=missiles.get(q.id);
       if(!trail){
-        trail={x:q.x,y:q.y,z:q.z,vx:0,vy:0,vz:0,time:state.time};
+        const rig=pilots.rigs.get(q.owner);
+        const launch=q.owner!==id&&rig?tipOf(rig.joints.gun,rig.weapon):null;
+        trail={x:q.x,y:q.y,z:q.z,vx:0,vy:0,vz:0,time:state.time,start:state.time,launch};
         missiles.set(q.id,trail);
       }
       const interval=state.time-trail.time;
@@ -223,9 +256,20 @@ export function fastEffects(){
           ctx.strokeStyle=tone;ctx.lineWidth=unit;ctx.stroke();
         }
       }
-      if(trail.vx||trail.vy||trail.vz){
-        const tail=r.transform(q.x-trail.vx*.118,q.y-trail.vy*.118,q.z-trail.vz*.118);
-        ribbon(ctx,r,camera(q),tail,tone,Math.max(thin,Math.min(unit*2.4,(k?.k||0)*.058)),.62);
+      // Don't extrapolate a newborn trail behind the camera. Start at the
+      // barrel, then blend toward the measured flight path as it separates.
+      const age=state.time-trail.start,head=camera(q);
+      const source=age>=.118?null:trail.launch?camera(trail.launch):tip?lens(tip.x,tip.y):null;
+      if(head.z>.42&&(source||age>0)){
+        const span=Math.min(age,.118);
+        const tail=r.transform(q.x-trail.vx*span,q.y-trail.vy*span,q.z-trail.vz*span);
+        if(source&&age<.118){
+          const t=age/.118;
+          tail.x=source.x+(tail.x-source.x)*t;
+          tail.y=source.y+(tail.y-source.y)*t;
+          tail.z=source.z+(tail.z-source.z)*t;
+        }
+        ribbon(ctx,r,head,tail,tone,Math.max(thin,Math.min(unit*2.4,(k?.k||0)*.058)),.62);
       }
     }
     for(const [key,value] of missiles)if(value.time!==state.time)missiles.delete(key);
@@ -240,7 +284,7 @@ export function fastEffects(){
         e.kind==='impact'?'#ff5834':e.item==='health'?'#5dffc0':amber;
       const own=e.owner===id;
       const gun=pilots.rigs.get(e.owner)?.joints.gun;
-      const origin=ray&&!own&&gun?joint(gun,0,0,e.kind==='beam'?-.72:-.84):e;
+      const origin=ray&&!own&&gun?tipOf(gun,e.kind==='beam'?2:1):e;
       impacts.set(e.id,{at,tone,origin,ray,own,explosion,solid:e.solid,kind:e.kind,start:elapsed});
       if(explosion){
         pulse(at,tone,e.kind==='combo'?4:3.15,.38,0,true);
@@ -255,7 +299,7 @@ export function fastEffects(){
       if(t>=1){impacts.delete(key);continue;}
       const fade=(1-t)*(1-t);
       if(ray){
-        const a=own?(view.zoom?lens(.032,.022):lens(.155,.135)):camera(origin);
+        const a=own?(tip?lens(tip.x,tip.y):lens(.032,.022)):camera(origin);
         ribbon(ctx,r,a,camera(at),tone,kind==='beam'?unit:thin,1-t);
         if(!solid)continue;
       }
@@ -307,12 +351,12 @@ export function fastEffects(){
       const k=f/dist,u=(x*cos-z*sin)*k,v=(d*sp-y*cp)*k;
       const px=cx+u,py=cy+v;
       if(px<0||px>=width||py<0||py>=h||depth[(px|0)+(py|0)*width]>f/(dist-.1))continue;
-      const reach=Math.min(k*.039,unit*1.42);
+      const reach=s.discharge?Math.min(k*.032,unit*2.6):Math.min(k*.039,unit*1.42);
       const speed=-s.vx*sin-s.vz*cos;
       const radial=(speed*cp+s.vy*sp)/f;
       const dx=(s.vx*cos-s.vz*sin-u*radial)*reach;
       const dy=(speed*sp-s.vy*cp-v*radial)*reach;
-      const opacity=saturate(s.life*4)*saturate(k*.093);
+      const opacity=saturate(s.life*(s.discharge?8:4))*saturate(k*.093);
       if(opacity<.1)continue;
       const bin=s.bins[opacity>.72?2:opacity>.39?1:0],i0=bin.used;
       bin.xy[i0]=px;bin.xy[i0+1]=py;bin.xy[i0+2]=px-dx;bin.xy[i0+3]=py-dy;

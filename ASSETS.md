@@ -22,6 +22,7 @@ All paths below are relative to `public/art/` unless otherwise indicated. “Cre
 | Status | Asset | Where to find it |
 |---|---|---|
 | Created | Moving player shadows, ambient shafts, vent sparks, dust, local weapon reflections, contact shading and fog | `post.js`, `furnace.js`, `atmosphere.js`, `illumination.js`, `hand-light.js` |
+| Created | Per-shot electrical arcs, ion rings, sniper sparks, rocket vents, smoke and embers for the first-person and carried guns | `bore.js`, `fast-fx.js`, `high-particles.js`, `discharges.js` |
 | Created | Procedural scorch marks, projectile wakes, movement and combat particles | `embers.js`, `skyrail.js`, `fast-fx.js`, `illumination.js` |
 | Created | Shock Rifle with insulated coils, cable loops, cool illuminated rails and charge gauge | `figures.js`, `baked/gun2.webp` |
 | Created | Rocket Launcher with ribbed housing, heat bands, inset vents and copper tubing | `figures.js`, `baked/gun3.webp`, `baked/drop3.webp` |

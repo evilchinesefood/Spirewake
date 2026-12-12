@@ -1,3 +1,4 @@
+import {seeded} from './random.js';
 import * as T from 'three';
 
 const materials = new Map();
@@ -137,12 +138,7 @@ export function batch(group, material=batchLit, texels=1) {
   return group;
 }
 
-export function seeded(seed) {
-  return () => {
-    seed = (Math.imul(seed,1664525) + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
-}
+export {seeded};
 
 let halo;
 export function glow(parent, color, size, opacity = 0.45) {

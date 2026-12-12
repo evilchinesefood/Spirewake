@@ -1,3 +1,5 @@
+import {discharges} from './art/discharges.js';
+import {barrelEffects,muzzle} from './art/bore.js';
 import {handLight} from './art/hand-light.js';
 import {ambient} from './art/atmosphere.js';
 import {lightField} from './art/illumination.js';
@@ -42,6 +44,7 @@ export async function createWorld(canvas){
   kit.className='view-model';
   kit.setAttribute('aria-hidden','true');
   const shadeGun=handLight(kit,images);
+  const shots=discharges(),barrel=barrelEffects();
   const sky=names.slice(0,6).map(n=>texture(images[n]).rgba);
   const terrain=course(images),pilots=squad();
   const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
@@ -94,10 +97,17 @@ export async function createWorld(canvas){
     const pitch=me?view.pitch:-.23;
     const motion=!view.reduceMotion;
     const dash=body?.dodgeUntil>state?.time;
+    const fresh=shots(state);
+    const trigger=fresh.find(e=>e.owner===id);
     kick*=Math.exp(-dt*14);
-    if(view.firing&&!firing)kick=1;
+    if(trigger||view.firing&&!firing)kick=1;
     firing=view.firing;
-    r.begin(eye,yaw,pitch+(motion?kick*.016:0),me?view.zoom?27:dash&&motion?88:78:66);
+    // A tiny exponential tail on camera recoil formerly invalidated the
+    // terrain cache indefinitely. Ease the last half pixel back to rest
+    // on small buffers. Keep full weapon recoil and scoped precision.
+    const cutoff=scale<.7&&!view.zoom?Math.min(.24,50/h):0;
+    const lift=motion?.016*Math.max(0,kick-cutoff)/(1-cutoff):0;
+    r.begin(eye,yaw,pitch+lift,me?view.zoom?27:dash&&motion?88:78:66);
     r.terrain(terrain);
 
     if(state){
@@ -105,8 +115,12 @@ export async function createWorld(canvas){
       pilots.draw(r,state,id,dt,lighting);
     }
     r.finish();
-    if(!kit.isConnected)canvas.after(kit);
+    if(!kit.isConnected)canvas.after(kit,barrel.layer);
     kit.hidden=!me?.alive||view.zoom||state?.phase!=='playing';
+    const hit=motion?kick:0;
+    const sway=motion&&body?.grounded&&view.moving?Math.sin(elapsed*12)*.012:0;
+    const tip=kit.hidden?null:muzzle(view.weapon,sway,hit);
+    barrel.update(trigger,view.weapon,tip,dt,scale<.7);
     if(!me)return;
 
     const screen=r.screen;
@@ -185,13 +199,11 @@ export async function createWorld(canvas){
       ctx.globalCompositeOperation='lighter';
       halo(ctx,p.x,p.y,.36*k,color);
     }
-    effects(ctx,r,state,id,view,pilots,dt,elapsed,scale,halo);
+    effects(ctx,r,state,id,view,pilots,dt,elapsed,scale,halo,fresh,tip);
     ctx.globalCompositeOperation='source-over';
-    if(me.alive&&!view.zoom&&state.phase==='playing'){
-      const sway=motion&&body.grounded&&view.moving?Math.sin(elapsed*12)*h*.012:0;
+    if(tip){
       shadeGun(view.weapon,kick,eye,yaw,lighting.sample(eye));
-      const hit=motion?kick:0;
-      kit.style.transform='translate3d('+sway/h*100+'vh,'+(hit*4.4+Math.abs(sway)*100/h)+'vh,0) rotate('+(-hit*1.6)+'deg)';
+      kit.style.transform='translate3d('+sway*100+'vh,'+(hit*4.4+Math.abs(sway)*100)+'vh,0) rotate('+(-hit*1.6)+'deg)';
     }
     // Wide soft light from a downsampled copy. The HUD is composited afterward.
     if(scale>=.68){
@@ -206,5 +218,5 @@ export async function createWorld(canvas){
     ctx.fillRect(0,0,w,h);
     renderMs+=performance.now()-start;
   }
-  return {draw,dispose:()=>kit.remove()};
+  return {draw,dispose:()=>{kit.remove();barrel.layer.remove();}};
 }
