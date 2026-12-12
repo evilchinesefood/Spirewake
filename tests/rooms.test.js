@@ -60,3 +60,31 @@ test('room link shares eight slots, replaces disconnected players, and isolates 
   const overflow = connect('TWIN01', 'Extra');
   assert.match((await receive(overflow, p => p.type === 'error')).message, /full/i);
 });
+
+test('media streams report their size and can be played, sought and resumed by byte range', async t => {
+  const server = createGameServer();
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(done => server.close(done)));
+  const url = 'http://127.0.0.1:' + server.address().port + '/sounds.mp3';
+  const head = await fetch(url, {method:'HEAD'});
+  assert.equal(head.headers.get('accept-ranges'), 'bytes');
+  const size = Number(head.headers.get('content-length'));
+  const full = await fetch(url);
+  assert.equal(full.status, 200);
+  const bank = Buffer.from(await full.arrayBuffer());
+  assert.equal(bank.length, size);
+  for (const [interval, start, end] of [
+    ['0-1',0,1], ['126-134',126,134], ['-20',size-20,size-1],
+    [(size-10)+'-',size-10,size-1], [(size-2)+'-'+(size+45),size-2,size-1],
+  ]) {
+    const part = await fetch(url, {headers:{Range:'bytes='+interval}});
+    assert.equal(part.status, 206);
+    assert.equal(part.headers.get('content-range'),'bytes '+start+'-'+end+'/'+size);
+    assert.equal(Number(part.headers.get('content-length')),end-start+1);
+    assert.deepEqual(Buffer.from(await part.arrayBuffer()),bank.subarray(start,end+1));
+  }
+  const missing=await fetch(url,{headers:{Range:'bytes='+size+'-'}});
+  assert.equal(missing.status,416);
+  assert.equal(missing.headers.get('content-range'),'bytes */'+size);
+});

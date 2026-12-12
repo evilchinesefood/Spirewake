@@ -34,6 +34,8 @@ Try running over the orange pad straight ahead at the left spawn. Aim at the gol
 
 [Side deck grapple](screenshots/grapple.jpg) · [Central bridge](screenshots/skyrail.jpg) · [Live Fast mode](screenshots/fast.jpg)
 
+Bots use the same grapple targets and cooldowns as players. Watch the upper decks for attackers collecting sniper rifles. Defenders can reach a dropped flag on a platform or roof. Bots pushed into the center gap can spend their air jump or remaining jet fuel to recover.
+
 ## Playing the bridges
 
 Follow the lit edges around the central gap. Shift dashes in the direction of your movement keys, or forward if you release them. The center bar shows recharge. You can dash once in the air before landing. Jump during a ground dash to carry speed, then strafe to bend your path in the air.
@@ -120,6 +122,6 @@ The game ships with both mixed banks and a cue sheet. See [the complete audio cr
 
 ### Interface assets and browser tests
 
-With Playwright installed as above, run `node tools/menus.cjs` against the running game. Set `ORIGIN` and `CHROMIUM` as needed. The smoke test checks mouse and keyboard flows, simulated standard gamepad input, browser storage, audio feedback and a live room.
+With Playwright installed as above, run `node tools/menus.cjs` against the running game. Set `ORIGIN` and `CHROMIUM` as needed. The smoke test checks mouse and keyboard flows, simulated standard gamepad input, mixed controls, controller disconnects, blocked storage, countdown timing, audio feedback and a live room.
 
 The interface uses locally subsetted [Barlow](https://github.com/jpt/barlow) and Barlow Condensed by the Barlow Project Authors under the [SIL Open Font License 1.1](public/fonts/OFL.txt). The menu portrait is original AI-generated artwork. The map preview comes from the game renderer. Interface ticks and transitions are synthesized in `public/audio.js`.

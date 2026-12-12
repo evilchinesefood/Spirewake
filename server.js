@@ -10,7 +10,37 @@ import { Match } from './game/match.js';
 const root = dirname(fileURLToPath(import.meta.url));
 const publicDir = resolve(root, 'public');
 const vendorDir = resolve(root, 'node_modules/three/build');
-const mime = {'.mp3': 'audio/mpeg', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml'};
+const mime = {
+  '.mp4': 'video/mp4', '.m4s': 'video/iso.segment', '.webm': 'video/webm', '.mp3': 'audio/mpeg',
+  '.webp': 'image/webp', '.jpg': 'image/jpeg', '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml'};
+
+// Native media players request individual byte ranges to start and seek.
+// A client requesting multiple ranges can use the full representation.
+function serveFile(request, response, file, size) {
+  const type = mime[extname(file)] ?? 'application/octet-stream';
+  const headers = {'Content-Type': type, 'Content-Length': size};
+  let range;
+  if (type.startsWith('video/') || type.startsWith('audio/')) {
+    headers['Accept-Ranges'] = 'bytes';
+    const match = /^bytes=(\d*)-(\d*)$/i.exec(request.headers.range ?? '');
+    if (request.method === 'GET' && match && (match[1] || match[2])) {
+      const start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
+      const end = match[1] && match[2] ? Math.min(size - 1, Number(match[2])) : size - 1;
+      if (start > end || start >= size) {
+        response.writeHead(416, {'Content-Range': 'bytes */' + size}).end();
+        return;
+      }
+      range = {start, end};
+      headers['Content-Range'] = 'bytes ' + start + '-' + end + '/' + size;
+      headers['Content-Length'] = end - start + 1;
+    }
+  }
+  response.writeHead(range ? 206 : 200, headers);
+  if (request.method === 'HEAD') return response.end();
+  const stream = createReadStream(file, range);
+  response.on('close', () => stream.destroy());
+  stream.on('error', () => response.destroy()).pipe(response);
+}
 
 function publicFile(pathname) {
   if (pathname === '/shared/movement.js') return resolve(root, 'shared/movement.js');
@@ -53,10 +83,9 @@ export function createGameServer({host = '127.0.0.1'} = {}) {
         return;
       }
       const file = publicFile(pathname);
-      if (!file || !(await stat(file)).isFile()) throw new Error('missing file');
-      response.writeHead(200, {'Content-Type': mime[extname(file)] ?? 'application/octet-stream'});
-      if (request.method === 'HEAD') response.end();
-      else createReadStream(file).on('error', () => response.destroy()).pipe(response);
+      const entry = file && await stat(file);
+      if (!entry?.isFile()) throw new Error('missing file');
+      serveFile(request, response, file, entry.size);
     } catch {
       response.writeHead(404).end('Page unavailable');
     }

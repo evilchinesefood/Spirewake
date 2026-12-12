@@ -16,6 +16,12 @@ async function check(page) {
     const pad={connected:true,mapping:'standard',axes:[0,0,0,0],buttons:Array.from({length:17},()=>({pressed:false,value:0}))};
     Object.defineProperty(navigator,'getGamepads',{value:()=>[pad]});
     window.controller=pad;
+    window.inputs=[];
+    const send=WebSocket.prototype.send;
+    WebSocket.prototype.send=function(data){
+      window.inputs.push(JSON.parse(data));
+      return send.call(this,data);
+    };
     window.pressPad=async index=>{
       const tick=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
       pad.buttons[index].pressed=true;
@@ -110,9 +116,24 @@ async function check(page) {
 
   await click('#play');
   await visible('#hud');
+  await key('Space');await key('Shift');
+  await page.waitForFunction(()=>!document.getElementById('count').textContent);
+  await page.waitForFunction(()=>inputs.length>2);
+  assert.equal(await page.evaluate(()=>inputs.some(input=>input.jump||input.dodge)),false);
   await page.keyboard.down('Tab');await visible('#scores');
+  await page.evaluate(()=>controller.axes[0]=.7);
+  await page.waitForFunction(()=>inputs.at(-1)?.strafe>0);
+  assert.ok(await page.isVisible('#scores'));
+  await page.evaluate(()=>controller.axes[0]=0);
   assert.equal(await page.locator('#scores tbody tr').count(),8);
   await page.keyboard.up('Tab');await visible('#hud');
+  await page.keyboard.down('w');await page.mouse.down();
+  await page.waitForFunction(()=>inputs.at(-1)?.forward===1&&inputs.at(-1)?.fire);
+  await page.evaluate(()=>controller.connected=false);
+  await page.waitForFunction(()=>!document.body.classList.contains('gamepad'));
+  await page.waitForTimeout(90);
+  assert.ok(await page.evaluate(()=>inputs.at(-1).forward===1&&inputs.at(-1).fire));
+  await page.keyboard.up('w');await page.mouse.up();
   await key('Escape');
   await visible('#pause');await click('#view-scores');
   await visible('#scores');await click('#board-back');
@@ -124,6 +145,13 @@ async function check(page) {
   await page.evaluate(()=>document.exitPointerLock());
   await visible('#pause');await click('#leave');
   await visible('#lobby');
+  assert.equal(await page.isVisible('.view-model'),false);
+  await page.addInitScript(()=>{
+    Storage.prototype.getItem=()=>{throw new DOMException('Storage disabled')};
+  });
+  await page.reload();
+  await visible('#play:enabled');
+  assert.equal(await page.inputValue('#callsign'),'Pilot');
   assert.deepEqual(errors,[]);
   console.log('Live mouse capture, Tab scoreboard, pause menu, live settings, resume and exit passed');
 }

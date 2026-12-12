@@ -1,6 +1,6 @@
-import { stands, laneX, groundY, walls, visible } from '../shared/arena.js';
+import { stands, laneX, groundY, walls, visible, anchors, platforms, perchY } from '../shared/arena.js';
 import { eyeHeight } from './combat.js';
-import { radius } from '../shared/movement.js';
+import { radius, hookTarget } from '../shared/movement.js';
 
 const planar = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const point = (x, z) => ({x, z});
@@ -122,14 +122,85 @@ function spotEnemy(match, p) {
   return best;
 }
 
+// The ground graph has no vertical edges. Use the same targeting, line of
+// sight, cooldown and movement controls as a human to reach elevated flags.
+function climb(p,anchor) {
+  const yaw=Math.atan2(p.x-anchor.x,p.z-anchor.z);
+  const pitch=Math.atan2(anchor.y-p.y-eyeHeight,planar(p,anchor));
+  if(!p.hook && hookTarget(p,yaw,pitch)!==anchor)return null;
+  return {forward:0,strafe:0,yaw,pitch,weapon:p.weapon,grapple:true};
+}
+function deckAnchor(goal) {
+  const deck = platforms.findIndex(w => Math.abs(goal.y - w.y1) < .01 &&
+    goal.x >= w.x0 && goal.x <= w.x1 && goal.z >= w.z0 && goal.z <= w.z1);
+  if (deck >= 0) return anchors[deck];
+  if (goal.y === perchY) return anchors.find(a => a.y === perchY + 3.1 && a.z * goal.z > 0);
+  return null;
+}
+
+// If a blast knocked a bot into the central gap, aim back toward the nearer
+// bridge. Spend the remaining air jump first, then use available thrust.
+function recover(p) {
+  if (p.grounded || Math.abs(p.z) >= 20) return null;
+  const floor = groundY(p.x,p.z);
+  if (Number.isFinite(floor) && p.y >= floor) return null;
+  const x = laneX(p.z, Math.sign(p.x) || p.side);
+  const height = groundY(x,p.z);
+  if (p.y > height + .8 || p.vy > 1 && !p.jet) return null;
+  const jump = p.airJump && p.vy < 0;
+  const forward = jump || p.y >= height - .6 ? 1 : 0;
+  return {yaw: Math.atan2(p.x-x,0), pitch:0, forward, strafe:0,
+    jump, jet:!jump && p.fuel > 0, weapon:p.weapon};
+}
+
+function approach(p,anchor) {
+  // If the deck is directly overhead, back out to a lane with a visible ring.
+  const bank=Math.sign(anchor.z)||Math.sign(p.z)||1;
+  return point(7*(Math.sign(anchor.x)||p.side),bank*(Math.abs(anchor.z)>35?29:Math.abs(anchor.z)+10));
+}
+
 export function botInput(match, p) {
   const [role, goal] = objective(match, p);
   p.role = role;
+  if (p.hook) return climb(p,p.hook);
+  const rescue = recover(p);
+  if (rescue) return rescue;
+  const elevated=goal.state==='dropped'&&goal.y>4;
+  let waypoint=goal;
+  // One attacker per side may contest a nearby sniper deck on the outbound
+  // route. A loose flag takes precedence over any equipment detour.
+  if(role==='attack'&&goal.state==='home'&&p.id%4===2&&!p.inventory.includes(1)&&
+      p.grounded&&p.z*Math.sign(stands[p.team].z)>23&&Math.abs(p.z)<31){
+    waypoint=match.pickups.find(item=>item.kind==='sniper'&&item.readyAt<=match.time&&
+      item.z===Math.sign(p.z)*15&&Math.sign(item.x)===p.side)||goal;
+  }
+  const above=waypoint.y>p.y+1.9;
+  if(above&&(elevated||waypoint!==goal)){
+    const anchor=deckAnchor(waypoint);
+    if(anchor){
+      if(!p.hookHeld&&match.time>=p.hookReady){
+        const input=climb(p,anchor);
+        if(input)return input;
+      }
+      waypoint=elevated?approach(p,anchor):goal;
+    }
+  }
   const q = spotEnemy(match, p);
-  let dest = steer(p, goal);
+  let dest;
+  if(!p.grounded&&p.hookReady>match.time&&p.y>4){
+    // Let the magnetic braking finish before accelerating off the far lip.
+    dest=p;
+  }else if(elevated&&Math.abs(p.y-goal.y)<1.9&&planar(p,goal)<12){
+    dest=goal;
+  }else if(p.y>4&&p.grounded){
+    // Exit along solid terrain, including the central bridge above the gap.
+    const homeRoof=Math.abs(p.z)>37;
+    dest=homeRoof?point(0,Math.sign(p.z)*31):
+      point((Math.sign(p.x)||p.side)*8.6,p.z+Math.sign(goal.z-p.z)*4.5);
+  }else dest=steer(p,waypoint);
   // Break up single-file runs on the bridges, then rejoin the route. Check
   // both the sidestep and forward clearance before leaving the safe line.
-  if (q && role !== 'return' && Math.abs(p.z)<23 && planar(p,q)<19) {
+  if (q && !elevated && p.y<4 && role !== 'return' && Math.abs(p.z)<23 && planar(p,q)<19) {
     const center = laneX(p.z, Math.sign(p.x));
     const offset = 2.1*Math.sin(match.time*4.5 + p.id*2);
     const weave = point(center+offset,p.z+Math.sign(dest.z-p.z)*4.6);

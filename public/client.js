@@ -27,12 +27,15 @@ if (!validRoom(room)) {
   if (url.searchParams.has('room')) $('lobby-feedback').textContent='Invalid code. A new room code is ready.';
   room=generateCode();
 }
-let storage;
-try { storage=window.localStorage; } catch { /* Private browsing */ }
+let storage, savedName;
+try {
+  storage=window.localStorage;
+  savedName=storage.getItem('twin-spire-name');
+} catch { /* Some browsers expose the storage object but block reads. */ }
 const settings=readSettings(storage,motionPreference.matches);
 const readyLabel=validRoom(room)&&url.searchParams.get('room')?.toUpperCase()===room?'Join match':'Play now';
 $('room').value=room;
-$('callsign').value=storage?.getItem('twin-spire-name')||'Pilot';
+$('callsign').value=savedName||'Pilot';
 
 function acceptSetup(leaving=false) {
   const code=$('room').value.trim().toUpperCase();
@@ -102,13 +105,21 @@ let boardKey = '';
 let weaponShown = 0;
 let lastWheelAt = -Infinity;
 let padPlaying=false, boardOpen=false;
-const analog={forward:0,strafe:0};
+// Keep physical devices independent. Releasing or unplugging a pad must
+// not cancel a key, mouse button or scoreboard held on another device.
+const neutralPad={forward:0,strafe:0,jet:false,grapple:false,fire:false,alt:false,board:false};
+const analog={...neutralPad};
 const mouseLocked=()=>document.pointerLockElement===canvas;
 const locked=()=>mouseLocked()||padPlaying;
 const controlling = () => locked() && state?.phase === 'playing' && self?.alive;
 
 function sendInput() {
-  if (socket?.readyState !== WebSocket.OPEN || !self?.alive || state?.phase !== 'playing' || state.countdown) return;
+  if (socket?.readyState !== WebSocket.OPEN || !self?.alive || state?.phase !== 'playing' || state.countdown) {
+    // Held movement can start with the round. Discard expired button edges.
+    jump=false;dodge=null;
+    pulseUntil.fire=pulseUntil.alt=0;
+    return;
+  }
   const active = controlling();
   const now = performance.now();
   const input = {
@@ -116,9 +127,9 @@ function sendInput() {
     forward: active ? analog.forward || Number(keys.has('KeyW')) - Number(keys.has('KeyS')) : 0,
     strafe: active ? analog.strafe || Number(keys.has('KeyD')) - Number(keys.has('KeyA')) : 0,
     yaw: view.yaw, pitch: view.pitch, weapon: view.weapon,
-    fire: active && (buttons.fire || now < pulseUntil.fire),
-    alt: active && (buttons.alt || now < pulseUntil.alt),
-    jet: active && keys.has('KeyE'), grapple: active && keys.has('KeyQ'),
+    fire: active && (buttons.fire || analog.fire || now < pulseUntil.fire),
+    alt: active && (buttons.alt || analog.alt || now < pulseUntil.alt),
+    jet: active && (keys.has('KeyE') || analog.jet), grapple: active && (keys.has('KeyQ') || analog.grapple),
     jump: active && jump, dodge: active ? dodge : null,
   };
   predictor.record(input, now);
@@ -130,7 +141,7 @@ setInterval(() => { if (controlling()) sendInput(); }, 1000 / 30);
 
 function clearControls() {
   thrust(false);
-  analog.forward=analog.strafe=0;
+  Object.assign(analog,neutralPad);
   keys.clear();
   lastTap.clear();
   buttons = { fire: false, alt: false };
@@ -266,8 +277,7 @@ function selectWeapon(number) {
     pulseUntil.alt = 0;
   }
   view.weapon = number;
-  view.zoom = number === 1 && buttons.alt;
-  $('scope').hidden = !view.zoom;
+  updateScope();
   showWeapon();
   sendInput();
 }
@@ -275,8 +285,8 @@ function selectWeapon(number) {
 document.addEventListener('keydown', event => {
   if (!locked() || !self || event.defaultPrevented || state.phase==='results') return;
   if (event.code==='Escape') {
-    if (tabHeld) {
-      tabHeld=false;
+    if (tabHeld || analog.board) {
+      tabHeld=analog.board=false;
       updatePanels();
       event.preventDefault();
       return;
@@ -331,17 +341,26 @@ document.addEventListener('mousemove', event => {
   view.yaw -= event.movementX * sensitivity;
   view.pitch = Math.max(-1.48, Math.min(1.48, view.pitch - event.movementY * sensitivity));
 });
+function updateScope() {
+  view.zoom = Boolean(controlling() && view.weapon === 1 && (buttons.alt || analog.alt));
+  $('scope').hidden = !view.zoom;
+}
+
+function trigger(device,key,pressed) {
+  if (device[key] === pressed) return;
+  device[key] = pressed;
+  // Keep a short click alive across a simulation tick. Scope follows the button itself.
+  if (pressed && (key === 'fire' || view.weapon !== 1)) pulseUntil[key] = performance.now() + 35;
+  if (key==='alt') updateScope();
+}
+
 function mouseButton(event, pressed) {
   if (event.button===3 && pressed && controlling()) { pause(); return; }
   if ((!controlling() && pressed) || ![0, 2].includes(event.button)) return;
   if (pressed) event.preventDefault();
   const key = event.button === 0 ? 'fire' : 'alt';
   if (buttons[key] === pressed) return;
-  buttons[key] = pressed;
-  // Keep a short click alive across one simulation tick. Scope follows the button itself.
-  if (pressed && (key === 'fire' || view.weapon !== 1)) pulseUntil[key] = performance.now() + 35;
-  view.zoom = controlling() && view.weapon === 1 && buttons.alt;
-  $('scope').hidden = !view.zoom;
+  trigger(buttons,key,pressed);
   sendInput();
 }
 document.addEventListener('mousedown', event => mouseButton(event, true));
@@ -508,7 +527,7 @@ function updateBoard(results) {
   $('board-kicker').textContent = results ? 'Round complete' : 'Capture the flag';
   $('board-clock').textContent=results ? 'Final' : $('clock').textContent;
   $('board-footer').textContent=results ? 'Next round in '+Math.max(1,Math.ceil(state.remaining))+'s' :
-    boardOpen?'Match live · First to 3':document.body.classList.contains('gamepad')?'Release View to close':'Release Tab to close';
+    boardOpen?'Match live · First to 3':analog.board?'Release View to close':'Release Tab to close';
   // Retain mouse capture when play continues automatically across rounds.
   if (results && mouseLocked()) $('board-footer').textContent+='   ·   Esc to release mouse';
   $('board-back').hidden=!(boardOpen || (results && !mouseLocked()));
@@ -569,7 +588,7 @@ function closeBoard() {
     else showLobby();
     return;
   }
-  boardOpen=tabHeld=false;
+  boardOpen=tabHeld=analog.board=false;
   updatePanels();
   if (!locked()) $('view-scores').focus({preventScroll:true});
 }
@@ -584,7 +603,7 @@ function updatePanels() {
     menus.mode(mode);
     if (mode==='pause') menuSound('back');
   }
-  const board=results || boardOpen || (mode==='playing'&&tabHeld);
+  const board=results || boardOpen || (mode==='playing'&&(tabHeld||analog.board));
   const opened=board && $('scores').hidden;
   document.body.toggleAttribute('data-board',board);
   $('scores').hidden=!board;
@@ -610,7 +629,12 @@ function pollController(now,dt) {
   }
   if (!pad) {
     if (padPlaying) pause();
-    else if (previousButtons.length) clearControls();
+    else if (previousButtons.length) {
+      Object.assign(analog,neutralPad);
+      updateScope();
+      updatePanels();
+      sendInput();
+    }
     if (previousButtons.length) menus.device(false);
     previousButtons=[];
     return;
@@ -624,7 +648,7 @@ function pollController(now,dt) {
     if(down(9)) pause();
     else if (padPlaying||analog.forward||analog.strafe||previousButtons.some(Boolean)||x||y||pressed.some(Boolean)||stick(pad.axes[2])||stick(pad.axes[3])) {
       menus.device(true);
-      if(tabHeld!==Boolean(pressed[8])) {tabHeld=Boolean(pressed[8]); updatePanels();}
+      if(analog.board!==Boolean(pressed[8])) {analog.board=Boolean(pressed[8]); updatePanels();}
       analog.forward=-y;
       analog.strafe=x;
       if(controlling()) {
@@ -637,14 +661,10 @@ function pollController(now,dt) {
         }
         if(down(0)) jump=true;
         if(down(1)) dodge='dash';
-        for(const [i,key] of [[4,'KeyE'],[5,'KeyQ']]) {
-          if(pressed[i]) keys.add(key);
-          else if(previousButtons[i]) keys.delete(key);
-        }
-        for(const [i,key] of [[6,'alt'],[7,'fire']]) {
-          if(pressed[i]||previousButtons[i]) buttons[key]=Boolean(pressed[i]);
-        }
-        view.zoom=view.weapon===1&&buttons.alt;
+        analog.jet=Boolean(pressed[4]);
+        analog.grapple=Boolean(pressed[5]);
+        trigger(analog,'alt',Boolean(pressed[6]));
+        trigger(analog,'fire',Boolean(pressed[7]));
         if(jump||dodge||pressed.some((v,i)=>v!==previousButtons[i])) sendInput();
       }
     }
@@ -665,7 +685,7 @@ function draw(now) {
   const dt = Math.max(0, (now - lastFrame) / 1000);
   lastFrame = now;
   pollController(now,dt);
-  view.moving = Boolean(controlling() && (keys.size||analog.forward||analog.strafe));
+  view.moving = Boolean(controlling() && (analog.forward||analog.strafe||keys.has('KeyW')!==keys.has('KeyS')||keys.has('KeyA')!==keys.has('KeyD')));
   view.firing = Boolean(controlling() && now < fireUntil);
   if (noticeUntil && now >= noticeUntil) { $('announcement').textContent = ''; noticeUntil = 0; }
   if (damageUntil) {

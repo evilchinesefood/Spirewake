@@ -460,3 +460,52 @@ test('wall bounce refreshes the air jump and running off a platform clears the l
   assert.ok(runner.x>-1&&runner.vx>13);
   assert.equal(runner.y,6.1);
 });
+
+test('a defender reaches a dropped flag on the sniper deck, roof and elevated bridges before automatic return',()=>{
+  for(const [x,y,z] of [[-12,8.2,15],[0,9,48],[0,10,0],[-17,7,0],[0,6.1,14],[-14,4.6,25]]){
+    const m=fullRoom(false);
+    const p=m.players[2];
+    p.bot=true;
+    place(m,p.id,-7,26);
+    const flag=m.flags[0];
+    Object.assign(flag,{state:'dropped',x,y,z,returnAt:m.time+15});
+    let hooked=false;
+    for(let i=0;i<12*60&&flag.state==='dropped';i++){
+      m.step(1/60);
+      hooked ||= Boolean(p.hook);
+    }
+    assert.ok(hooked,'used a real grapple');
+    assert.equal(flag.state,'home','defend deck '+[x,y,z]);
+    assert.ok(p.alive&&Math.abs(p.y-y)<=2.1);
+  }
+});
+
+test('both teams can reach the sniper pickups without starting with a sniper rifle',()=>{
+  const m=new Match(9);
+  const collectors=new Set();
+  for(let i=0;i<7*60;i++){
+    m.step(1/60);
+    for(const fx of m.effects)if(fx.kind==='pickup'&&fx.item==='sniper'){
+      const p=m.players[fx.owner];
+      assert.ok(p.inventory.includes(1)&&p.bot);
+      collectors.add(p.team);
+    }
+  }
+  assert.deepEqual(collectors,new Set([0,1]));
+});
+
+test('bots use the remaining jump or jet fuel to recover from a fall between lanes',()=>{
+  for(const airJump of [true,false]){
+    const m=fullRoom(false),p=m.players[2];
+    Object.assign(p,{bot:true,x:-4,y:2,z:0,vy:-5,grounded:false,airJump});
+    let jumped=false,thrust=false;
+    for(let i=0;i<3*60&&!p.grounded&&p.alive;i++){
+      m.step(1/60);
+      jumped ||= p.jumpAt>0;
+      thrust ||= p.jet;
+    }
+    assert.ok(p.alive&&p.grounded);
+    assert.equal(jumped,airJump);
+    assert.equal(thrust,!airJump);
+  }
+});
