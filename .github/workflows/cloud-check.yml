@@ -1,0 +1,19 @@
+name: Cloud check
+on: [workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    container: mcr.microsoft.com/devcontainers/javascript-node:1-22-bookworm
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci
+      - run: npm test
+      - name: Start the demo and load its browser assets
+        run: |
+          npm start &
+          curl --retry 8 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:4178/health
+          curl -fsS http://127.0.0.1:4178/ | grep 'Twin Spire CTF'
+          curl -fsS http://127.0.0.1:4178/vendor/three.module.js -o /dev/null

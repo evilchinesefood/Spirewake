@@ -28,6 +28,10 @@ function lanAddress(port) {
 }
 
 export function createGameServer({host = '127.0.0.1'} = {}) {
+  const { CODESPACE_NAME, GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN } = process.env;
+  const previewHost = CODESPACE_NAME && GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN
+    ? `${CODESPACE_NAME}-${process.env.PORT || 4178}.${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN}`
+    : null;
   const rooms = new Map();
   const sockets = new WebSocketServer({noServer: true, maxPayload: 2048, perMessageDeflate: false});
   const server = http.createServer(async (request, response) => {
@@ -61,7 +65,8 @@ export function createGameServer({host = '127.0.0.1'} = {}) {
     try {
       url = new URL(request.url, 'http://localhost');
       if (url.pathname !== '/socket' ||
-          (request.headers.origin && new URL(request.headers.origin).host !== request.headers.host)) {
+          (request.headers.origin && !(previewHost && request.headers.origin === `https://${previewHost}`) &&
+            new URL(request.headers.origin).host !== request.headers.host)) {
         socket.destroy();
         return;
       }
