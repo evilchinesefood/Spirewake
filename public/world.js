@@ -5,7 +5,8 @@ import * as T from 'three';
 import {stands, floorY} from '../shared/arena.js';
 import {buildArena} from './art/arena.js';
 import {buildSpace} from './art/space.js';
-import {createSoldier, createFlag, waveFlag, weapon, hands, muzzleZ} from './art/figures.js';
+import {makePilot,animatePilot} from './art/pilots.js';
+import {createFlag, waveFlag, weapon, hands, muzzleZ} from './art/figures.js';
 import {mesh, finish, glow, teamColors, seeded} from './art/mesh.js';
 
 const ico = new T.IcosahedronGeometry(1,0);
@@ -16,7 +17,6 @@ const shadow = new T.CircleGeometry(1,14);
 const shadowMat = new T.MeshBasicMaterial({color:0x161c22,transparent:true,opacity:.40,depthWrite:false});
 const up = new T.Vector3(0,1,0);
 const target = new T.Vector3();
-const isShot=e=>!['pickup','impact','combo','blast'].includes(e.kind);
 const damp = (rate, dt) => 1-Math.exp(-rate*dt);
 
 export function lights(scene, hands=false) {
@@ -218,59 +218,25 @@ export async function createWorld(canvas) {
   }
 
   function avatars(state,localId,dt) {
+    const focal=canvas.height*.5/Math.tan(camera.fov*Math.PI/360);
     const present=new Set();
     for(const p of state.players) {
       if(p.id===localId) continue;
-      if(!p.alive){
-        const fallen=soldiers.get(p.id);
-        if(fallen?.group.visible && p.respawn>2.74) {
-          present.add(p.id);
-          const t=(3-p.respawn)/.26;
-          fallen.torso.rotation.x=t*1.46;
-          fallen.group.scale.setScalar(1-t*t);
-          fallen.flash.visible=false;
-        }
-        continue;
-      }
       present.add(p.id);
       let model=soldiers.get(p.id);
-      if (!model || model.team!==p.team) {
-        if(model)model.group.removeFromParent();
-        model=createSoldier(p.team);model.team=p.team;
+      if(!model||model.team!==p.team){
+        model?.group.removeFromParent();
+        model=makePilot(p.id,p.team);
         const footprint=mesh(model.group,shadow,shadowMat,0,.028,0);
-        footprint.scale.set(.5,.42,.5);
         footprint.rotation.x=-Math.PI/2;
         model.footprint=footprint;
         scene.add(model.group);soldiers.set(p.id,model);
       }
-      const group=model.group, dst=target.set(p.x,p.y,p.z);
-      const beforeX=group.position.x,beforeZ=group.position.z;
-      const newlyVisible=!group.visible || model.lastX===null || group.position.distanceToSquared(dst)>36;
-      if(newlyVisible)group.position.copy(dst);
-      else group.position.lerp(dst,damp(25,dt));
-      group.visible=true;
-      group.scale.setScalar(1);
-      const dist=newlyVisible?0:Math.hypot(group.position.x-beforeX,group.position.z-beforeZ);
-      const moving=Math.min(1,dist/Math.max(dt*4,.001));
-      model.step+=dist*1.88;
-      const stride=Math.sin(model.step)*moving;
-      group.rotation.y=p.yaw;
-      for(let i=0;i<2;i++){
-        const swing=i===0 ? stride : -stride;
-        model.legs[i].rotation.x=p.grounded?.235+(i?-.2:.2)*(1-moving)+swing*.61:i===0?.88:.1;
-        model.knees[i].rotation.x=p.grounded?-.37-Math.max(0,-swing)*.68:-.92;
-      }
-      model.flinch*=Math.exp(-dt*13);
-      model.torso.position.y=.825+Math.abs(stride)*.048;
-      model.torso.rotation.x=T.MathUtils.clamp(p.pitch,-.76,.76)*.6-.095-.07*moving+model.flinch*.29;
-      model.torso.rotation.z=model.flinch*.17;
-      model.flash.visible=state.effects.some(e=>e.owner===p.id&&isShot(e));
-      model.flash.position.set(.097,.41,-.35+muzzleZ[p.weapon]*.74);
-      const floor=floorY(p.x,p.z,p.y);
-      model.footprint.visible=Number.isFinite(floor)&&p.y-floor<3;
-      if(model.footprint.visible)model.footprint.position.y=floor-group.position.y+.06;
-      for(let i=1;i<=3;i++)model.armory[i].visible=i===p.weapon;
-      model.lastX=p.x;model.lastZ=p.z;
+      animatePilot(model,p,state,dt,camera.position,focal);
+      const pos=model.group.position,floor=floorY(pos.x,pos.z,pos.y,.4);
+      model.footprint.visible=Number.isFinite(floor)&&pos.y-floor<3&&model.death<2.65;
+      model.footprint.scale.set(.47,.34+.53*model.pose.settle,1);
+      if(model.footprint.visible)model.footprint.position.y=floor-pos.y+.06;
     }
     for(const [id,model] of soldiers)if(!present.has(id))model.group.visible=false;
   }
@@ -340,9 +306,11 @@ export async function createWorld(canvas) {
         pickups.add(e.id);
         continue;
       }
-      const victim=soldiers.get(e.victim);
-      if(victim)victim.flinch=1;
       const effect=createEffect(e);
+      if(effect.ray&&e.owner!==localId){
+        const model=soldiers.get(e.owner);
+        model.joints.gun.localToWorld(effect.start.set(0,.028,muzzleZ[model.weapon]*.71));
+      }
       effects.set(e.id,effect);scene.add(effect.group);
     }
     for(const id of pickups)if(!reported.has(id))pickups.delete(id);
@@ -450,7 +418,7 @@ export async function createWorld(canvas) {
     camera.updateProjectionMatrix();
     sky.position.copy(camera.position);
     flags.forEach((f,i)=>waveFlag(f,elapsed+i));
-    rail.draw(state,view,camera,me,elapsed,dt);
+    rail.draw(state,view,camera,me,elapsed,dt,soldiers);
     post.begin();
     renderer.clear();
     renderer.render(scene,camera);

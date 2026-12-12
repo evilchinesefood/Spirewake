@@ -155,7 +155,7 @@ export function skyrail(arena,scene){
   const ropes=Array.from({length:8},()=>mesh(scene,wire,finish(gold,true)));
   const lastBounce=new Map();
   let tick=0;
-  function draw(state,view,camera,me,time,dt){
+  function draw(state,view,camera,me,time,dt,soldiers){
     tick+=dt;
     const pulse=tick>=1/35;
     if(pulse)tick=0;
@@ -183,7 +183,7 @@ export function skyrail(arena,scene){
         const p=own?view.body:player;
         if(p.hook) {
           const rope=ropes[p.id];
-          const a=own?new T.Vector3(-.24,-.22,-.57).applyQuaternion(camera.quaternion).add(camera.position):new T.Vector3(p.x,p.y+1.24,p.z);
+          const a=own?new T.Vector3(-.24,-.22,-.57).applyQuaternion(camera.quaternion).add(camera.position):soldiers.get(p.id).joints.hand0.getWorldPosition(new T.Vector3());
           const d=new T.Vector3().copy(p.hook).sub(a);
           rope.position.copy(a).addScaledVector(d,.5);
           rope.scale.y=d.length();

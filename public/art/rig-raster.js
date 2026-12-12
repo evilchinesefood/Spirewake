@@ -1,0 +1,114 @@
+// Depth-test moving armor against the very same reciprocal depth buffer as
+// the arena. Work in a single shared scratch buffer, one joint at a time.
+import {newRig,pose} from './motion.js';
+import {suitMeshes} from './suits.js';
+
+let projected=new Float32Array(6144);
+function part(view,m,mesh){
+  const {eye,s,c,sp,cp,f,cx,cy}=view;
+  const {geometry,lit,colors}=mesh;
+  const verts=geometry.attributes.position.array,norm=geometry.attributes.normal.array;
+  if(projected.length<verts.length*2)projected=new Float32Array(verts.length*2);
+  const a=projected;
+  const dx=m[12]-eye.x,dy=m[13]-eye.y,dz=m[14]-eye.z;
+  for(let i=0,j=0;i<verts.length;i+=3,j+=6){
+    const x=verts[i],y=verts[i+1],z=verts[i+2];
+    const wx=m[0]*x+m[4]*y+m[8]*z+dx;
+    const wy=m[1]*x+m[5]*y+m[9]*z+dy;
+    const wz=m[2]*x+m[6]*y+m[10]*z+dz;
+    const d=-wx*s-wz*c,k=f/(d*cp+wy*sp);
+    a[j]=cx+(wx*c-wz*s)*k;
+    a[j+1]=cy+(d*sp-wy*cp)*k;
+    a[j+2]=k;
+    let light=1,shine=0;
+    if(!lit){
+      const u=norm[i],v=norm[i+1],w=norm[i+2];
+      const nx=m[0]*u+m[4]*v+m[8]*w;
+      const ny=m[1]*u+m[5]*v+m[9]*w;
+      const nz=m[2]*u+m[6]*v+m[10]*w;
+      const face=(nx*s+nz*c)*cp-ny*sp;
+      const rim=1-Math.min(1,Math.abs(face));
+      const key=Math.max(0,ny*.75+nx*.57+nz*.33);
+      const half=Math.max(0,Math.min(1,(key+face)*.585));
+      const spec=half*half*half*half;
+      light=.68+.21*ny+.54*key;
+      shine=35*rim*rim*rim+65*spec*spec*spec;
+    }
+    a[j+3]=Math.min(255,colors[i]*light+shine*.78);
+    a[j+4]=Math.min(255,colors[i+1]*light+shine);
+    a[j+5]=Math.min(255,colors[i+2]*light+shine*1.22);
+  }
+  triangles(view,geometry.index.array,a);
+}
+
+function triangles({width,height,pixels,depth,f},idx,a){
+  for(let i=0;i<idx.length;i+=3){
+    const o=idx[i]*6,u=idx[i+1]*6,v=idx[i+2]*6;
+    const x=a[o],y=a[o+1],ux=a[u]-x,uy=a[u+1]-y,vx=a[v]-x,vy=a[v+1]-y;
+    const area=vx*uy-ux*vy;
+    if(area<.018)continue;
+    const k=a[o+2],ku=a[u+2],kv=a[v+2];
+    if(Math.min(k,ku,kv)<=0||Math.max(k,ku,kv)>f/.065)continue;
+    const x0=Math.max(0,Math.ceil(x+Math.min(0,ux,vx)-.5));
+    const x1=Math.min(width-1,Math.floor(x+Math.max(0,ux,vx)-.5));
+    if(x1<x0)continue;
+    const y0=Math.max(0,Math.ceil(y+Math.min(0,uy,vy)-.5));
+    const y1=Math.min(height-1,Math.floor(y+Math.max(0,uy,vy)-.5));
+    if(y1<y0)continue;
+    const inv=1/area;
+    for(let row=y0;row<=y1;row++){
+      const dy=row+.5-y;
+      let b=vx*dy-vy*(x0+.5-x),c=uy*(x0+.5-x)-ux*dy;
+      for(let col=x0,index=row*width+x0;col<=x1;col++,index++,b-=vy,c+=uy){
+        if(b<0||c<0||b+c>area)continue;
+        const t=b*inv,h=c*inv,g=1-t-h;
+        const z=k*g+ku*t+kv*h;
+        if(z<=depth[index])continue;
+        depth[index]=z;
+        const red=a[o+3]*g+a[u+3]*t+a[v+3]*h;
+        const green=a[o+4]*g+a[u+4]*t+a[v+4]*h;
+        const blue=a[o+5]*g+a[u+5]*t+a[v+5]*h;
+        pixels[index]=0xff000000|blue<<16|green<<8|red;
+      }
+    }
+  }
+}
+
+export function squad(){
+  const rigs=new Map();
+  for(let i=0;i<3;i++)for(let team=0;team<2;team++)
+    for(let lod=0;lod<=3;lod++)suitMeshes(i,team,lod);
+  function draw(r,state,id,dt){
+    for(const p of state.players){
+      if(p.id===id)continue;
+      let pilot=rigs.get(p.id);
+      if(!pilot||pilot.team!==p.team){
+        pilot=newRig(p.id,p.team);rigs.set(p.id,pilot);
+      }
+      pose(pilot,p,state,dt);
+      if(!pilot.group.visible)continue;
+      const pos=pilot.group.position,pt=r.transform(pos.x,pos.y+1,pos.z);
+      const {f,cx,cy}=r.view;
+      if(pt.z< -1||Math.abs(pt.x)>cx*pt.z/f+1.6||Math.abs(pt.y)>cy*pt.z/f+1.6)continue;
+      const k=f/Math.max(.1,pt.z);
+      // Avoid forcing the heaviest mesh when the adaptive buffer has
+      // already shrunk. Retain full detail for a close scope inspection.
+      const budget=cy<185&&f<cy*2;
+      const lod=k<22?0:k<57?1:k<131||budget?2:3;
+      for(const mesh of suitMeshes(pilot.style,p.team,lod)){
+        let joint=pilot.joints[mesh.joint];
+        if(!joint){
+          if(mesh.joint!=='gun'+pilot.weapon)continue;
+          joint=pilot.joints.gun;
+        }
+        part(r.view,joint.matrixWorld.elements,mesh);
+      }
+    }
+  }
+  return {draw,rigs};
+}
+
+export function jointScreen(screen,joint,z=0,x=0,y=0){
+  const m=joint.matrixWorld.elements;
+  return screen(m[12]+m[8]*z+m[0]*x+m[4]*y,m[13]+m[9]*z+m[1]*x+m[5]*y,m[14]+m[10]*z+m[2]*x+m[6]*y);
+}

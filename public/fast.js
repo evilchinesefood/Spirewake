@@ -1,3 +1,4 @@
+import {squad,jointScreen} from './art/rig-raster.js';
 import {banner} from './art/banner.js';
 import {anchors,floorY} from '../shared/arena.js';
 import {raster,texture} from './art/raster.js';
@@ -24,7 +25,7 @@ function halo(ctx,x,y,r,color,opacity=1,stretch=1){
 export async function createWorld(canvas){
   const banners=[banner(0),banner(1)];
   const images={};
-  const names=['sky0','sky1','sky2','sky3','sky4','sky5','deck','suits','gun1','gun2',
+  const names=['sky0','sky1','sky2','sky3','sky4','sky5','deck','gun1','gun2',
     'gun3','drop1','drop3','supply','rail','lift','cinder','cobalt','turbine','hatch','dais','spire0','spire1'];
   await Promise.all(names.map(async name=>{
     const image=new Image();
@@ -40,7 +41,7 @@ export async function createWorld(canvas){
   kit.setAttribute('aria-hidden','true');
   let equipped=0;
   const sky=names.slice(0,6).map(n=>texture(images[n]).rgba);
-  const terrain=course(images),suits=texture(images.suits);
+  const terrain=course(images),pilots=squad();
   const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
   let r,w,h,elapsed=0,kick=0,firing=false,lastRatio=0;
   let sampleTime=0, frames=0, renderMs=0, scale=.76, vignette;
@@ -97,17 +98,7 @@ export async function createWorld(canvas){
     r.begin(eye,yaw,pitch+(motion?kick*.016:0),me?view.zoom?27:dash&&motion?88:78:66);
     terrain(r,eye);
 
-    // Depth-test the animated suit atlas per pixel, including partial cover.
-    for(const player of state?.players||[]){
-      if(player.id===id||!player.alive)continue;
-      const p=r.transform(player.x,player.y+1,player.z);
-      if(p.z<=.1)continue;
-      const u=(Math.round((player.yaw-yaw-Math.PI)*4/Math.PI)&7)*256;
-      const walking=Math.hypot(player.vx,player.vz)>1;
-      const v=(player.team*3+1+(walking?Math.round(Math.sin(elapsed*14)):0))*256;
-      function vertex(x,y){return {x:p.x+x,y:p.y+y,z:p.z,u:u+(x>0?256:0),v:v+(y>0?256:0)};}
-      r.face([vertex(-1.2,-1.2),vertex(1.2,-1.2),vertex(1.2,1.2),vertex(-1.2,1.2)],suits);
-    }
+    if(state)pilots.draw(r,state,id,dt);
     r.finish();
     if(!kit.isConnected)canvas.after(kit);
     kit.hidden=!me?.alive||view.zoom||state?.phase!=='playing';
@@ -172,10 +163,21 @@ export async function createWorld(canvas){
 
     for(const player of state.players){
       if(!player.alive)continue;
-      const own=player.id===id,b=own?body:player;
+      const own=player.id===id,b=own?body:player,pilot=pilots.rigs.get(player.id);
       if(!own){
-        const floor=floorY(b.x,b.z,b.y);
-        const foot=Number.isFinite(floor)&&screen(b.x,floor+.04,b.z);
+        if(pilot.flash){
+          const tip=jointScreen(screen,pilot.joints.gun,pilot.weapon===1?-.84:-.72);
+          if(tip)halo(ctx,tip.x,tip.y,.47*tip.k,pilot.weapon===2?blue:gold,1-pilot.shotTime/.086);
+        }
+        if(pilot.jet>.1){
+          for(const side of [-1,1]){
+            const nozzle=jointScreen(screen,pilot.joints.chest,pilot.style===0?.30:.23,side*(pilot.style===1?.116:.152),.066);
+            if(nozzle)halo(ctx,nozzle.x,nozzle.y+nozzle.k*.15,nozzle.k*.16,blue,pilot.jet,2.9+.45*Math.sin(53*elapsed));
+          }
+        }
+        const pos=pilot.group.position;
+        const floor=floorY(pos.x,pos.z,pos.y);
+        const foot=Number.isFinite(floor)&&screen(pos.x,floor+.04,pos.z);
         if(foot){
           ctx.globalCompositeOperation='source-over';
           ctx.beginPath();ctx.ellipse(foot.x,foot.y,foot.k*.54,foot.k*.14,0,0,7);
@@ -185,8 +187,8 @@ export async function createWorld(canvas){
       }
       if(b.hook){
         const a=b.hook;
-        const start=own?{x:w*.32,y:h*.82}:screen(b.x,b.y+1,b.z);
-        line(start,screen(a.x,a.y,a.z),gold,own?3:1);
+        const start=own?{x:w*.32,y:h*.82}:jointScreen(screen,pilot.joints.hand0);
+        line(start,screen(a.x,a.y,a.z,true),gold,own?3:2);
       }
       if((b.wallReady>state.time+.23||b.jumpAt>state.time-.08)&&Math.random()<dt*35)
         scatter(b,b.wallReady>state.time?gold:blue,9,9);
@@ -230,8 +232,18 @@ export async function createWorld(canvas){
       const age=elapsed-born.get(e.id);
       const p=screen(pos.x,pos.y,pos.z);
       if(ray){
-        const a=e.owner===id?muzzle:screen(e.x,e.y,e.z);
-        const b=p||(e.owner===id?{x:w/2,y:h/2}:null);
+        const shooter=pilots.rigs.get(e.owner);
+        const a=e.owner===id?muzzle:jointScreen(screen,shooter.joints.gun,e.kind==='beam'?-.72:-.84);
+        let b=p||(e.owner===id?{x:w/2,y:h/2}:screen(pos.x,pos.y,pos.z,true));
+        // A remote beam may exit the near plane behind the camera.
+        if(a&&!b){
+          const end=r.transform(pos.x,pos.y,pos.z);
+          if(end.z<.065&&a.z>.065){
+            const t=(a.z-.065)/(a.z-end.z),{f,cx,cy}=r.view;
+            b={x:cx+((a.x-cx)*a.z*(1-t)+f*end.x*t)/.065,
+               y:cy+((a.y-cy)*a.z*(1-t)+f*end.y*t)/.065};
+          }
+        }
         line(a,b,color,2);line(a,b,'#ffffff',.7);
       }
       if(p){

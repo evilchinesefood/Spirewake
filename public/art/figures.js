@@ -1,7 +1,7 @@
 import {banner} from './banner.js';
-import {armor,cast,cable,capsule,loft,hub,hoop,soot,iron,edge,copper} from './foundry.js';
+import {armor,cast,cable,capsule,hub,hoop,soot,iron,edge,copper} from './foundry.js';
 import * as T from 'three';
-import {box, shell, mesh, cyl, teamColors, batch, strut, finish, glow} from './mesh.js';
+import {box, shell, mesh, cyl, teamColors, batch, strut, finish} from './mesh.js';
 
 const graphite=0x242e40, metal=0x71849c, brass=0xd58a41, ceramic=0xdce5ea, recess=0x0c101c;
 const enamel=0xf65920, cyan=0x46eeff, rubber=0x171921;
@@ -274,132 +274,6 @@ export function hands() {
     plate(g,-.155,-.074,-.357+i*.039,.034,.055,.029,metal);
   }
   return assemble(g);
-}
-
-const suits=new Map();
-function exosuit(team) {
-  const tc=teamColors[team], torso=new T.Group(),g=new T.Group(),legs=[],knees=[];
-  torso.add(g);
-  g.position.y=-.85;
-  const paint=team?0x1581bc:0xc33220, enamel=team?0x173f60:0x72211c;
-  const lamp=team?0x54eeff:0xffab48;
-  // Pressure suit and floating abdominal armor.
-  loft(g,0,0,0,[[.715,.36,.26],[.79,.435,.31],[.96,.345,.273],[1.28,.56,.33],[1.43,.39,.28]],rubber,.69);
-  for(let i=0;i<4;i++){
-    const y=.897+i*.057;
-    loft(g,0,y,0,[[0,.356,.322],[.039,.406,.369],[.052,.383,.338]],i===3?enamel:iron);
-    cast(g,0,y+.025,-.171,.139,.044,.042,graphite);
-    for(const s of [-1,1])cast(g,s*.126,y+.031,-.162,.104,.037,.039,paint).rotation.z=.17*s;
-  }
-  loft(g,0,0,0,[[1.114,.394,.314],[1.196,.562,.414],[1.346,.64,.42],[1.436,.464,.345],[1.465,.313,.287]],enamel);
-  loft(g,0,0,0,[[.765,.44,.316],[.79,.493,.386],[.89,.435,.339]],soot);
-  cast(g,0,.84,-.189,.15,.094,.059,edge);
-  cast(g,0,.84,-.223,.119,.064,.014,soot);
-  for(const s of [-1,1]){
-    const x=s*.14;
-    const chest=loft(g,x,1.12,-.176,[[0,.117,.094,0,-s*.02],[.045,.228,.131],[.144,.285,.16],[.186,.266,.129],[.246,.197,.108,.031]],paint,.46);
-    chest.rotation.z=s*.177;
-    strut(g,[s*.039,1.25,-.264],[s*.215,1.301,-.24],.033,.026,soot);
-    strut(g,[s*.047,1.255,-.275],[s*.18,1.294,-.258],.013,.014,lamp,true);
-    cast(g,x,1.365,-.153,.088,.148,.103,iron).rotation.x=.41;
-    for(let i=0;i<3;i++)box(g,x,1.345+i*.019,-.222+i*.009,.065,.009,.008,soot);
-    for(let j=0;j<2;j++){
-      cast(g,s*(.118+.076*j),.832,-.154+j*.038,.07,.119,.091,iron);
-      cast(g,s*(.118+.076*j),.856,-.204+j*.038,.055,.047,.022,enamel);
-    }
-    // Two vented jets, armored shoulder bell and recessed elbow.
-    cyl(g,x,1.227,.232,.122,.096,.46,iron,24);
-    for(let i=0;i<6;i++)cyl(g,x,1.009+i*.023,.232,.105,.107,.009,edge,20);
-    cyl(g,x,.995,.232,.084,.078,.028,lamp,24,true);
-    cast(g,x,1.275,.265,.19,.345,.186,paint);
-    cast(g,x,1.297,.363,.136,.221,.036,soot);
-    for(let j=0;j<4;j++)cast(g,x,1.222+.043*j,.391,.094,.019,.029,j===3?lamp:edge,.14,j===3);
-    capsule(g,s*.303,1.33,0,.127,.142,.147,iron);
-    const guard=loft(g,.346*s,1.192,0,[[0,.193,.325],[.027,.239,.365],[.085,.271,.398],[.166,.259,.361],[.23,.213,.302],[.274,.12,.206]],paint,.68);
-    guard.rotation.z=s*.29;
-    cast(g,s*.374,1.272,-.18,.119,.144,.057,enamel).rotation.z=.28*s;
-    for(let i=0;i<2;i++)cast(g,s*.389,1.281+i*.035,-.214,.092,.017,.015,tc.light).rotation.z=.24*s;
-    for(const [r,c,off] of [[.102,soot,.443],[.085,metal,.466],[.073,enamel,.477],[.048,soot,.49],[.034,lamp,.496]])
-      hub(g,s*off,1.319,-.02,r,c);
-    capsule(g,s*.339,1.161,-.021,.094,.183,.116,rubber);
-    capsule(g,s*.348,1.042,-.063,.097,.103,.11,iron);
-    const start=new T.Vector3(s*.348,1.042,-.063);
-    const end=new T.Vector3(s===1?.133:-.033,1.158,s===1?-.32:-.571);
-    const fore=new T.Group(),dir=end.clone().sub(start);
-    fore.position.copy(start);
-    fore.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),dir.clone().normalize());
-    g.add(fore);
-    const len=dir.length();
-    cyl(fore,0,len*.5,0,.075,.098,len,rubber,18);
-    loft(fore,0,0,0,[[.026,.145,.154],[.074,.217,.22],[len*.68,.162,.187],[len*.81,.14,.145]],paint);
-    for(let i=0;i<3;i++)cyl(fore,0,len*.82+i*.018,0,.084,.084,.013,i===1?graphite:edge,18);
-    capsule(fore,0,len+.062,0,.084,.109,.075,soot);
-    for(let j=0;j<4;j++)cast(fore,-.073,len+j*.035,0,.036,.032,.106,iron);
-    cable(g,[[s*.101,1.43,.204],[s*.265,1.38,.19],[s*.273,1.183,.134],[s*.19,1.038,0]],.028,graphite);
-    cable(g,[[s*.16,1.393,-.183],[s*.075,1.436,-.192],[s*.056,1.513,-.145]],.017,soot);
-  }
-  // The helmet is a separate swept crown, smoked face shield and breather.
-  cyl(g,0,1.448,0,.167,.181,.074,iron,32);
-  loft(g,0,0,-.025,[[1.458,.193,.249],[1.501,.268,.315],[1.61,.346,.373],[1.727,.327,.352],[1.797,.19,.205]],graphite,.69);
-  loft(g,0,0,-.053,[[1.578,.238,.327],[1.619,.344,.362],[1.675,.352,.385],[1.699,.313,.331]],0x09111c,.55);
-  loft(g,0,0,-.061,[[1.667,.349,.387],[1.711,.369,.372],[1.777,.292,.307,.026],[1.815,.191,.209,.04],[1.824,.113,.145,.052]],paint,.65);
-  cast(g,0,1.783,-.078,.073,.071,.24,iron).rotation.x=-.34;
-  for(const s of [-1,1]){
-    strut(g,[0,1.624,-.251],[s*.116,1.648,-.232],.024,.018,lamp,true);
-    strut(g,[s*.116,1.648,-.232],[s*.15,1.661,-.202],.016,.013,lamp,true);
-    cast(g,s*.103,1.546,-.163,.073,.132,.128,paint).rotation.z=-s*.39;
-    for(const [r,x,c] of [[.089,.157,soot],[.072,.179,metal],[.055,.196,enamel],[.025,.208,soot]])hub(g,s*x,1.626,-.037,r,c);
-    cable(g,[[s*.159,1.619,-.072],[s*.134,1.567,-.168],[s*.068,1.512,-.207]],.014,iron);
-  }
-  cast(g,0,1.546,-.207,.121,.092,.107,iron);
-  for(let i=0;i<4;i++)cast(g,0,1.517+i*.018,-.263,.084,.009,.01,soot);
-  assemble(torso);
-  for(const s of [-1,1]){
-    const leg=new T.Group(),knee=new T.Group();
-    leg.position.set(s*.139,.82,0);
-    leg.rotation.z=s*.22;leg.rotation.y=-s*.16;
-    loft(leg,0,0,0,[[-.395,.146,.17],[-.283,.191,.247],[-.151,.227,.261],[0,.184,.176]],rubber,.73);
-    loft(leg,s*.014,-.316,-.018,[[0,.147,.213],[.055,.197,.249],[.172,.215,.258],[.244,.192,.226]],enamel,.5);
-    cast(leg,.071*s,-.19,-.084,.107,.179,.135,paint);
-    cast(leg,0,-.204,-.139,.066,.154,.037,iron).rotation.z=-.18*s;
-    for(let j=0;j<2;j++)cyl(leg,0,-.261+j*.102,0,.134,.134,.021,graphite,24);
-    assemble(leg);
-    knee.position.y=-.375;leg.add(knee);
-    capsule(knee,0,0,0,.098,.096,.11,soot);
-    cast(knee,0,-.03,-.116,.179,.182,.108,metal,.26).rotation.x=.29;
-    cast(knee,0,-.03,-.161,.126,.112,.054,enamel,.24).rotation.x=.29;
-    loft(knee,0,0,.014,[[-.386,.146,.179],[-.31,.177,.21],[-.145,.207,.262],[-.047,.152,.195]],paint,.59);
-    cast(knee,s*.023,-.213,-.112,.132,.176,.068,iron).rotation.x=.18;
-    for(let j=0;j<3;j++)cast(knee,0,-.302-.031*j,-.026,.186,.023,.218,rubber);
-    cast(knee,0,-.395,-.061,.201,.124,.355,graphite,.24);
-    cast(knee,0,-.392,-.163,.204,.086,.144,iron);
-    cast(knee,0,-.447,-.061,.209,.035,.37,soot);
-    for(const j of [-1,1]){
-      hub(knee,j*.087,-.01,-.012,.066,iron);
-      hub(knee,j*.096,-.01,-.012,.041,enamel);
-      cast(knee,j*.084,-.207,-.057,.045,.163,.087,enamel).rotation.z=-j*.13;
-    }
-    assemble(knee);
-    legs.push(leg);knees.push(knee);
-  }
-  return {torso,legs};
-}
-export function createSoldier(team) {
-  if(!suits.has(team)) suits.set(team,exosuit(team));
-  const template=suits.get(team);
-  const group=new T.Group(),torso=template.torso.clone(),legs=template.legs.map(l=>l.clone());
-  const knees=legs.map(l=>l.children.find(c=>c.isGroup));
-  torso.position.y=.85;
-  group.add(torso,...legs);
-  const armory=[null,weapon(1),weapon(2),weapon(3)];
-  for(const item of armory.slice(1)){
-    item.scale.setScalar(.74);
-    item.position.set(.097,.391,-.35);
-    torso.add(item);
-  }
-  const flash=glow(torso,cyan,1,.85);
-  flash.visible=false;
-  return {group,legs,knees,torso,armory,flash,step:0,lastX:null,flinch:0};
 }
 
 function bannerTexture(team) {

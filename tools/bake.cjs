@@ -19,7 +19,7 @@ const fs=require('node:fs');
     const {lights}=await import('/world.js');
     const {buildSpace}=await import('/art/space.js');
     const {tower,asteroid,route}=await import('/art/arena.js');
-    const {createSoldier,weapon,hands,medkit}=await import('/art/figures.js');
+    const {weapon,hands,medkit}=await import('/art/figures.js');
     const {loads}=await import('/art/foundry.js');
     await Promise.all(loads);
     const renderer=new T.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true});
@@ -77,33 +77,6 @@ const fs=require('node:fs');
       renderer.render(scene,orthographic(1.7,.85,-.34,0,3));
       await saveFrame('drop'+i);
       g.removeFromParent();
-    }
-    if(!subset||subset.includes('suits')){
-      const atlas=document.createElement('canvas');
-      atlas.width=2048;atlas.height=1536;
-      const ctx=atlas.getContext('2d');
-      renderer.setSize(256,256);
-      for(const team of [0,1]){
-        const s=createSoldier(team);
-        scene.add(s.group);
-        s.flash.visible=s.armory[1].visible=s.armory[3].visible=false;
-        for(let frame=0;frame<3;frame++){
-          s.legs[0].rotation.x=.44+.53*(frame-1);
-          s.legs[1].rotation.x=.035-.53*(frame-1);
-          s.knees[0].rotation.x=-.4;
-          s.knees[1].rotation.x=-.34;
-          s.torso.rotation.x=-.095;
-          s.torso.rotation.z=-.06;
-          s.torso.position.y=.825;
-          for(let k=0;k<8;k++){
-            s.group.rotation.y=Math.PI+k*Math.PI/4;
-            renderer.render(scene,orthographic(2.4,2.4,0,1,4));
-            ctx.drawImage(canvas,k*256,(team*3+frame)*256);
-          }
-        }
-        s.group.removeFromParent();
-      }
-      await save('suits',atlas.toDataURL('image/webp',.95));
     }
     if(subset&&!subset.includes('land'))return;
     scene.clear();

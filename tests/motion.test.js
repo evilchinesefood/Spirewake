@@ -1,0 +1,113 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {Match} from '../game/match.js';
+import {newRig,pose} from '../public/art/motion.js';
+import {frames,styleFor,suitMeshes} from '../public/art/suits.js';
+
+function scene(id,spawn={}){
+  const match=new Match(11);
+  for(let i=0;i<8;i++)match.join('Pilot '+i);
+  match.step(4);
+  const p=match.players[id],r=newRig(id,p.team);
+  Object.assign(p,{x:0,y:0,z:29,yaw:0,inventory:[1,2,3]},spawn);
+  function tick(input={}){
+    match.input(id,{yaw:p.yaw,pitch:p.pitch,weapon:p.weapon,...input});
+    match.step(1/60);
+    const snap=match.snapshot();
+    pose(r,snap.players[id],snap,1/60);
+    for(const joint of Object.values(r.joints))assert.ok(joint.matrixWorld.elements.every(Number.isFinite));
+    return r.pose;
+  }
+  tick();
+  return {match,p,r,tick};
+}
+
+test('both teams have all three silhouettes and intact joint meshes at every detail level',()=>{
+  for(const team of [0,1]){
+    const slots=Array.from({length:4},(_,n)=>n+4*team);
+    assert.equal(new Set(slots.map(styleFor)).size,3);
+    for(const id of slots.slice(0,3)){
+      const {joints,style}=newRig(id,team);
+      for(let lod=0;lod<4;lod++){
+        const parts=suitMeshes(style,team,lod);
+        for(const joint of [...Object.keys(joints),'gun1','gun2','gun3']){
+          if(joint==='gun'||joint==='mantle'&&style!==1)continue;
+          assert.ok(parts.some(p=>p.joint===joint),joint+' at level '+lod);
+        }
+        for(const {geometry,colors} of parts){
+          assert.equal(geometry.attributes.position.array.length,colors.length);
+          assert.ok(geometry.attributes.normal.array.every(Number.isFinite));
+          assert.ok(geometry.index.array.every(i=>i<geometry.attributes.position.count));
+        }
+      }
+    }
+  }
+});
+
+for(const id of [4,5,6]){
+  const name=frames[styleFor(id)].name;
+  test(name+' plants a foot in world space during a stride and does not spin at the yaw seam',()=>{
+    const {r,tick}=scene(id,{yaw:Math.PI-.01});
+    const base=r.joints.head.position.clone();
+    for(let i=0;i<21;i++)tick({yaw:-Math.PI+.01});
+    assert.ok(Math.abs(r.yaw-Math.PI)<.02);
+    assert.ok(r.joints.head.position.distanceTo(base)>.0001);
+    let planted=0;
+    for(let i=0;i<68;i++){
+      const foot=r.joints.foot0.matrixWorld.elements;
+      const x=foot[12],z=foot[14],pinned=r.contacts[0].planted;
+      tick({forward:i<46?1:0,strafe:i>=46?1:0});
+      if(i>12&&pinned&&r.contacts[0].planted&&!r.contacts[0].reach){
+        assert.ok(Math.hypot(foot[12]-x,foot[14]-z)<.032,'boot shifted during contact');
+        planted++;
+      }
+    }
+    assert.ok(planted>=4);
+  });
+  test(name+' follows jump, second impulse, landing, dash, rebound, tether and thrust',()=>{
+    const {tick}=scene(id);
+    tick({jump:true});
+    for(let i=0;i<23;i++)tick();
+    assert.ok(tick({jump:true}).air>.93);
+    let flip=0,land=0,dash=0;
+    for(let i=0;i<110;i++){
+      const pose=tick({dodge:i===96?'dash':null});
+      flip=Math.max(flip,pose.flip);land=Math.max(land,pose.land);dash=Math.max(dash,pose.dash);
+    }
+    assert.ok(flip>.95&&land>.25&&dash>.9);
+    const wall=scene(id,{x:8.78,z:25,y:.11,yaw:Math.PI/2});
+    let bounce=0;
+    for(let i=0;i<55;i++)bounce=Math.max(bounce,wall.tick({forward:i>=3&&i<17?-1:0,jump:i===6||i===17}).bounce);
+    assert.ok(bounce>.95);
+    const rope=scene(id,{z:30,pitch:.45});
+    let pull=0;
+    for(let i=0;i<40;i++)pull=Math.max(pull,rope.tick({grapple:true}).pull);
+    assert.ok(pull>.95);
+    const pack=scene(id);
+    for(let i=0;i<24;i++)pack.tick({jet:true});
+    assert.ok(pack.r.pose.jet>.95);
+  });
+  test(name+' changes grip, recoils once per event, flinches, collapses and resets on respawn',()=>{
+    const {tick,p,r,match}=scene(id);
+    const kick=[];
+    for(const weapon of [2,1,3]){
+      for(let i=0;i<58;i++)tick({weapon});
+      assert.equal(r.weapon,weapon);
+      tick({weapon,fire:true});
+      assert.equal(r.shotTime,0);
+      kick.push(tick().kick);
+      assert.ok(r.shotTime>0);
+    }
+    assert.ok(kick[0]<kick[1]&&kick[1]<kick[2]);
+    match.damage(p,match.players[1],30);
+    for(let i=0;i<6;i++)tick();
+    assert.ok(r.pose.hit>.25);
+    match.damage(p,match.players[1],80);
+    for(let i=0;i<60;i++)tick();
+    assert.ok(r.group.visible&&r.pose.settle>.99);
+    assert.ok(r.joints.head.position.y<.52);
+    for(let i=0;i<123;i++)tick();
+    assert.ok(p.alive&&r.group.visible&&r.pose.fall===0);
+    assert.equal(r.weapon,2);
+  });
+}

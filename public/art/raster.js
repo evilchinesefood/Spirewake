@@ -29,6 +29,7 @@ export function raster(ctx,sky) {
   const pixels=new Uint32Array(image.data.buffer);
   const depth=new Float32Array(pixels.length);
   const cx=width/2,cy=height/2;
+  const view={width,height,cx,cy,pixels,depth};
   const near=.065;
   let eye,s,c,sp,cp,f;
   function begin(position,yaw,pitch,fov){
@@ -36,6 +37,7 @@ export function raster(ctx,sky) {
     s=Math.sin(yaw); c=Math.cos(yaw);
     sp=Math.sin(pitch); cp=Math.cos(pitch);
     f=cy/Math.tan(fov*Math.PI/360);
+    Object.assign(view,{eye,s,c,sp,cp,f});
     depth.fill(0);
   }
 
@@ -54,11 +56,12 @@ export function raster(ctx,sky) {
     return out;
   }
 
-  function screen(x,y,z){
+  function screen(x,y,z,extend=false){
     const p=transform(x,y,z);
     if(p.z<near)return null;
     const q=project(p),i=Math.floor(q.x)+Math.floor(q.y)*width;
-    if(q.x<0||q.x>=width||q.y<0||q.y>=height||depth[i]>f/(q.z-.32)&&q.z>.32)return null;
+    if(q.x<0||q.x>=width||q.y<0||q.y>=height)return extend?q:null;
+    if(depth[i]>f/(q.z-.32)&&q.z>.32)return null;
     return q;
   }
 
@@ -168,5 +171,5 @@ export function raster(ctx,sky) {
     }
     ctx.putImageData(image,0,0);
   }
-  return {begin,face,transform,screen,finish};
+  return {begin,face,transform,screen,finish,view};
 }

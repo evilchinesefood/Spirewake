@@ -82,6 +82,10 @@ Use Node.js 22 or newer. On a fresh checkout run `npm ci`. Run `npm test` for ma
 
 The client predicts movement between server updates using the same movement code as the server. The server decides hits, scores and flag ownership. For a private reverse proxy that rewrites the Host header, set `GAME_PREVIEW_ORIGIN` to its exact HTTPS origin without a trailing slash.
 
+## Characters
+
+Bastion, Wraith and Jackal appear on both teams in Twin Spire. The room assigns each suit by player slot. All three use the same collision volume, reach, speed and damage rules. Both graphics modes animate the characters from the live match state. See the [character designs, motion set and asset list](CHARACTERS.md).
+
 ## Graphics and audio
 
 Twin Spire has one playable level. The [graphics credits](ASSETS.md) list every model, scan, panel and render added in this pass, with source and license links.
@@ -89,7 +93,7 @@ Twin Spire has one playable level. The [graphics credits](ASSETS.md) list every 
 Change Graphics during a match without disconnecting. Auto and High use hardware WebGL 2 when available. Both reduce internal resolution and can fall back to Fast to target 60 FPS. Browsers with missing or software WebGL start on Fast. Use `?quality=fast` to lock Fast. For stills and diagnostics, `?quality=native` bypasses the performance fallback and adaptive scaling in High. It can be extremely slow without hardware acceleration.
 
 - **High** renders articulated meshes, normal and packed material maps, static soft shadows, light shafts and roughness-filtered sky reflections. Far pickups use smaller prelit images until approached or scoped. The final pass applies bloom, color grading and highlight roll-off.
-- **Fast** draws depth-tested geometry with filtered wall textures, a prelit deck and multi-angle suit images. It composites the 1920×1080 weapon art separately from the adaptive world buffer. When frame time rises, Fast trims particles and bloom before further reducing detail. Both modes preserve HUD resolution.
+- **Fast** draws depth-tested geometry with filtered wall textures, a prelit deck and articulated 3D characters. It composites the 1920×1080 weapon art separately from the adaptive world buffer. When frame time rises, Fast trims particles and bloom before further reducing detail. Both modes preserve HUD resolution.
 
 To run a repeatable live benchmark, start the server, install Playwright with `npm install --no-save --package-lock=false playwright`, then run `node tools/benchmark.cjs`. Set `CHROMIUM` to your Chromium executable if it differs from `/usr/bin/chromium`. Use `WIDTH` for viewport width, `ORIGIN` for the match URL and `REPORT` for an optional JSON report. The tool drives real movement and fire inputs in an uncapped browser with seven bots. It reports complete one-second intervals and frame times after a warm-up.
 
@@ -97,7 +101,7 @@ The pre-rendered artwork ships with the game. To rebuild the updated images, sta
 
 ```sh
 node tools/panels.cjs
-BAKE=kit,suits node tools/bake.cjs
+BAKE=kit node tools/bake.cjs
 ```
 
 Use `ORIGIN=http://127.0.0.1:3000` if running on port 3000. Omitting `BAKE` also regenerates the earlier sky, tower and deck images. See `tools/nebula.mjs` for the sky source. To review the models and lighting in five repeatable WebGL views without the HUD, run `node tools/stills.cjs /tmp/twin-spire`. These are single frames, so use the separate benchmark for FPS.

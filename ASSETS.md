@@ -25,7 +25,7 @@ All paths below are relative to `public/art/` unless otherwise indicated. “Cre
 | Created | Rocket Launcher with ribbed housing, heat bands, inset vents and copper tubing | `figures.js`, `baked/gun3.webp`, `baked/drop3.webp` |
 | Created | Sniper Rifle with scalloped optic, lens markings, gold collars and recessed hardware | `figures.js`, `baked/gun1.webp`, `baked/drop1.webp` |
 | Created | Updated first-person armored glove and cuff shared by the three 1920×1080 weapon renders | `figures.js`, included in the three gun images |
-| Created | Cinder and Cobalt combat suits, visors, layered shoulder and chest shells, articulated legs and paired thrusters | `figures.js`, `baked/suits.webp` with 48 views across two teams, three poses and eight angles |
+| Created | Bastion, Wraith and Jackal models, Cinder and Cobalt finishes, carried equipment, rigs and procedural animation | `suits.js`, `pilots.js`, `motion.js`, `rig-raster.js`. See [the itemized credits](CHARACTERS.md). |
 | Created | Reinforced medical case with green cross, edge guards and status lights | `figures.js`, `baked/supply.webp` |
 | Created | Pickup plinths and segmented metal rings | `skyrail.js`, `course.js`, `baked/dais.webp` |
 | Created | Fold shading for the two team flags, based on the existing Twin Spire emblems, and matching illuminated stands in Fast | `banner.js`, `figures.js`, `course.js`, `../fast.js` |
