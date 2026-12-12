@@ -41,7 +41,7 @@
     <header class="bar">
       <div class="brand"><svg viewBox="0 0 40 34" aria-hidden="true"><path fill="currentColor" d="M0 31 14 2h7L8 31zm13 0L26 2h6l8 29h-9l-4-15-7 15z"/></svg>Unreal Quake <b>2026</b></div>
       <button id="profile" data-page="setup" title="Edit player name and suit"><img id="profile-image" alt=""><span>Pilot</span><b id="profile-style"></b><svg class="icon" aria-hidden="true"><use href="#i-edit"/></svg></button>
-      <div id="live" hidden><i></i> Match live <span id="pause-timer"></span></div>
+      <div id="live" hidden><i></i><span id="match-status">Match live</span><span id="pause-timer"></span></div>
     </header>
     <main id="pages">
     <section id="lobby" aria-label="Main menu">
@@ -81,6 +81,10 @@
           <div class="group" id="mode-label">Game mode</div>
           <div class="choices" role="group" aria-labelledby="mode-label" id="mode-choices"></div>
           <p class="setup-note" id="mode-info" aria-live="polite"></p>
+        </div>
+        <div id="bot-note" hidden>
+          <div class="group">Local match</div>
+          <p class="setup-note">You and seven bots play in this browser. Room invites are unavailable.</p>
         </div>
         <div class="room-panel">
           <label class="group" for="room">Room code</label>
@@ -131,7 +135,7 @@
     </section>    </main>
     <p id="lobby-feedback" role="status" class="feedback"></p>
     <footer><div id="hints"></div><button data-page="credits"><svg class="icon" aria-hidden="true"><use href="#i-sound"/></svg>Audio credits</button>
-      <span id="room-info" hidden>Room <b id="room-code"></b></span>
+      <span id="room-info" hidden><span id="room-label">Room </span><b id="room-code"></b></span>
     </footer>
   </div>
   <dialog id="typing"><h3></h3><output></output><div></div><p>A &nbsp; Select &nbsp; · &nbsp; X &nbsp; Delete &nbsp; · &nbsp; Menu &nbsp; Done &nbsp; · &nbsp; B &nbsp; Cancel</p></dialog>
@@ -144,7 +148,7 @@
     </div>
     <div id="objective"></div><div id="count" aria-hidden="true"></div>
     <div id="crosshair" hidden><i></i></div>
-    <div id="fps"></div><ol id="feed" aria-label="Recent eliminations"></ol>
+    <div id="fps"><span id="bot-badge" hidden>Local bots </span><span id="frame-rate"></span></div><ol id="feed" aria-label="Recent eliminations"></ol>
     <div id="gear"><span id="hook"><svg class="icon" aria-hidden="true"><use href="#i-hookicon"/></svg><b>Q</b> Grapple</span><span><svg class="icon" aria-hidden="true"><use href="#i-jeticon"/></svg><b>E</b> Jetpack<i id="fuel"></i></span></div>
     <div id="move-event" hidden></div><div id="pickup-event" hidden></div>
     <div id="hit-marker" hidden><i></i><span id="hit-number"></span></div>

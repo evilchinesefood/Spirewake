@@ -2,6 +2,7 @@ import {arenaFor} from '../shared/arena.js';
 import {rules,styles} from '../shared/rules.js';
 import {matchOptions,roomOptions,mapName} from './match-options.js';
 import {setupMenu} from './setup.js';
+import {openMatch,staticOnly} from './hosted-match.js';
 import {readSettings, stick} from './preferences.js';
 import {createMenus} from './menus.js';
 import { Predictor } from './prediction.js';
@@ -21,6 +22,7 @@ const lastTap = new Map();
 const view = { yaw: 0, pitch: 0, weapon: 2, zoom: false, moving: false, firing: false };
 const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
 const url = new URL(location.href);
+if(staticOnly)url.searchParams.delete('room');
 const validRoom=code=>/^[A-Z0-9-]{3,24}$/.test(code);
 function generateCode() {
   const alphabet='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -51,9 +53,24 @@ function configure(options){
   history.replaceState(null,'',roomOptions(url,config));
   if(changed)setRenderer(preferredQuality());
 }
-const readyLabel=validRoom(room)&&url.searchParams.get('room')?.toUpperCase()===room?'Join match':'Play now';
+const readyLabel=staticOnly?'Play with bots':
+  validRoom(room)&&url.searchParams.get('room')?.toUpperCase()===room?'Join match':'Play now';
 $('room').value=room;
 $('callsign').value=savedName||'Pilot';
+
+function setLocalMatch(local) {
+  $('bot-badge').hidden=$('bot-note').hidden=!local;
+  $('match-status').textContent=local?'Local bots':'Match live';
+  $('room-label').hidden=local;
+  $('room-code').textContent=local?'Local bots':room;
+  document.querySelector('.room-panel').hidden=local;
+  $('room').disabled=$('new-room').disabled=local;
+  for(const button of document.querySelectorAll('[data-invite]')){
+    button.hidden=button.disabled=local;
+  }
+  $('join').style.width=local?'100%':'';
+}
+setLocalMatch(staticOnly);
 
 function acceptSetup(leaving=false) {
   const code=$('room').value.trim().toUpperCase();
@@ -63,8 +80,12 @@ function acceptSetup(leaving=false) {
     return false;
   }
   if (validRoom(code)) room=code;
-  $('room').value=$('room-code').textContent=room;
-  roomOptions(url,config).searchParams.set('room',room);
+  $('room').value=room;
+  roomOptions(url,config);
+  if(!staticOnly){
+    $('room-code').textContent=room;
+    url.searchParams.set('room',room);
+  }
   history.replaceState(null,'',url);
   const name=$('callsign').value.trim()||'Pilot';
   $('profile').querySelector('span').textContent=$('callsign').value=name;
@@ -84,7 +105,7 @@ $('room').oninput=()=>{
 };
 
 let inviteOrigin = location.origin;
-if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
+if (!staticOnly && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
   fetch('/network.json').then(response => response.ok ? response.json() : null).then(config => {
     if (config?.lanOrigin) inviteOrigin = new URL(config.lanOrigin).origin;
   }).catch(() => {});
@@ -135,7 +156,7 @@ const locked=()=>mouseLocked()||padPlaying;
 const controlling = () => loadedMap===config.map && locked() && state?.phase === 'playing' && self?.alive;
 
 function sendInput() {
-  if (socket?.readyState !== WebSocket.OPEN || !self?.alive || state?.phase !== 'playing' || state.countdown) {
+  if (socket?.readyState !== 1 || !self?.alive || state?.phase !== 'playing' || state.countdown) {
     // Held movement can start with the round. Discard expired button edges.
     jump=false;dodge=null;
     pulseUntil.fire=pulseUntil.alt=0;
@@ -232,7 +253,8 @@ function showLobby(message = '') {
   $('damage').style.opacity = '0';
   clearControls();
   if (locked()) document.exitPointerLock();
-  if (previousSocket && previousSocket.readyState < WebSocket.CLOSING) previousSocket.close();
+  previousSocket?.close();
+  setLocalMatch(staticOnly);
   $('callsign').disabled = false;
   ready(true,message?'Retry':readyLabel);
   $('lobby-feedback').textContent = message;
@@ -251,19 +273,19 @@ function start(pad) {
   wakeSound();
   $('lobby-feedback').textContent='';
   $('callsign').disabled=true;
-  ready(false,'Joining…');
+  ready(false,staticOnly?'Starting…':'Joining…');
 
   const endpoint = new URL('/socket', location.href);
   endpoint.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   endpoint.searchParams.set('room', room);
   endpoint.searchParams.set('name', name);
   roomOptions(endpoint,config).searchParams.set('style',config.style);
-  let connection;
-  try { connection = new WebSocket(endpoint); }
-  catch { showLobby('Could not open a connection. Confirm the server is running and retry.'); return; }
+  const connection=openMatch(endpoint);
   socket = connection;
   resume(pad);
-  connectTimer = setTimeout(() => { if (socket === connection && !self) showLobby('The room did not answer. Check the server and retry.'); }, 12000);
+  connectTimer = setTimeout(() => {
+    if (socket === connection && !self) showLobby('The arena did not load. Retry to start the match.');
+  }, 16000);
   connection.addEventListener('message', ({ data }) => {
     if (connection !== socket) return;
     const packet = JSON.parse(data);
@@ -271,14 +293,19 @@ function start(pad) {
     if (packet.type === 'welcome') {
       id = packet.id;
       room = packet.room;
-      url.searchParams.set('room', room);
+      setLocalMatch(connection.local);
+      if(connection.local)url.searchParams.delete('room');
+      else url.searchParams.set('room', room);
       history.replaceState(null, '', url);
-      $('room-code').textContent = room;
     }
     if (packet.type === 'state' && id !== null) receiveState(packet.state);
   });
   connection.addEventListener('close', () => { if (connection === socket) showLobby('Disconnected from the room. Retry to rejoin the match.'); });
-  connection.addEventListener('error', () => { if (connection === socket) showLobby('Could not reach the room. Check the server and retry.'); });
+  connection.addEventListener('error', () => {
+    if (connection === socket) showLobby(connection.local?
+      'Local match unavailable. Open the game in a desktop browser and retry.':
+      'Could not reach the room. Check the server and retry.');
+  });
 }
 
 function showWeapon() {
@@ -470,7 +497,8 @@ function receiveState(next) {
     fireUntil = 0;
     clearControls(!freshRound);
     moveUntil = pickupUntil = stepDistance = 0;
-    if (freshRound) showNotice(solo?'Free for all  ·  First to '+state.limit:
+    if (!previous && socket.local && !staticOnly) showNotice('Room unavailable  ·  Playing with local bots','spawn');
+    else if (freshRound) showNotice(solo?'Free for all  ·  First to '+state.limit:
       teamNames[self.team]+' team  ·  '+(capture?'Capture the flag':'First to '+state.limit+' frags'), 'spawn');
     else sound('spawn');
   }
@@ -777,7 +805,7 @@ function draw(now) {
     if (!fpsTime) fpsTime=now;
     else frames++;
     if (now-fpsTime>=1000) {
-      $('fps').textContent=Math.round(frames*1000/(now-fpsTime))+' FPS';
+      $('frame-rate').textContent=Math.round(frames*1000/(now-fpsTime))+' FPS';
       frames=0; fpsTime=now;
     }
     const body=view.body;
@@ -882,7 +910,7 @@ async function setRenderer(requested) {
 
 function apply(key) {
   setVolume(settings.volume);
-  $('fps').hidden=settings.fps==='Off';
+  $('frame-rate').hidden=settings.fps==='Off';
   $('feed').hidden=settings.feed==='Off';
   if ($('feed').hidden) $('feed').replaceChildren();
   document.body.classList.toggle('still',settings.motion==='On');

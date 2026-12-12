@@ -43,7 +43,7 @@ function serveFile(request, response, file, size) {
 }
 
 function publicFile(pathname) {
-  if (/^\/shared\/[a-z0-9-]+\.js$/i.test(pathname)) return resolve(root, '.' + pathname);
+  if (/^\/(?:shared|game)\/[a-z0-9-]+\.js$/i.test(pathname)) return resolve(root, '.' + pathname);
   if (pathname === '/vendor/three.module.js') return resolve(vendorDir, 'three.module.js');
   if (pathname === '/vendor/three.core.js') return resolve(vendorDir, 'three.core.js');
   const path = resolve(publicDir, '.' + (pathname === '/' ? '/index.html' : pathname));

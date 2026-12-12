@@ -1,5 +1,15 @@
 # Unreal Quake 2026
 
+[Play the public game](https://unreal-quake-2026.knitcharm4.chatgpt.site) · [Team Deathmatch on The Reactor](https://unreal-quake-2026.knitcharm4.chatgpt.site/?map=reactor&mode=tdm)
+
+## Hosted matches
+
+The Node server keeps players together in memory. The Sites build runs the same Match simulation in a Cloudflare Worker. The oldest active connection coordinates the match across servers. A D1 binding named `DB` stores short-lived seat leases and the latest shared match state. A remaining player takes over when the host leaves. Empty rooms are removed on disconnect and expired sessions are cleared on subsequent joins.
+
+If a room connection fails before the first server response, the game can start a local match against seven bots. The **Local bots** indicator shows when this happens. Invitations are disabled for local play. Leave the match and retry to reach an online room.
+
+For a hosted build, run `npm ci`, then `SITE_PROJECT_ID=your_project_id npm run build` with Node 22.13 or later. The build writes the Worker entry in `dist/server/index.js`, the browser assets under `dist/client`, the hosting manifest under `dist/.openai` and ordered D1 migrations under `dist/drizzle`. Include the migration journal when packaging. The ordinary `npm start` and `npm run lan` commands need no cloud bindings.
+
 ## Work from a browser
 
 1. [Create a private GitHub Codespace on main](https://codespaces.new/evilchinesefood/Unreal-Quake-2026?ref=main). Sign in with an account that can access this repository. The container installs Node 22 and runs `npm ci`.
