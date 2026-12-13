@@ -1,6 +1,44 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {frameBudget} from '../public/art/frame-budget.js';
+import {frameBudget,highBudget} from '../public/art/frame-budget.js';
+
+test('High recovers full detail on a capped 60 Hz display but never during respawn',()=>{
+  const sample=highBudget();
+  for(let i=0;i<40;i++)sample(1/50);
+  const low=sample(0).scale;
+  assert.ok(low<1);
+  for(let i=0;i<480;i++)sample(1/60,false);
+  assert.equal(sample(0).scale,low);
+  for(let i=0;i<120;i++)sample(1/60);
+  assert.equal(sample(0).scale,low);
+  for(let i=0;i<420;i++)sample(1/60);
+  assert.deepEqual(sample(0),{scale:1,overBudget:false});
+});
+
+test('High rejects startup stalls and confirms pressure at minimum scale before fallback',()=>{
+  const sample=highBudget();
+  for(let i=0;i<420;i++)sample(i%70===0?3:1/60);
+  assert.equal(sample(0).scale,1);
+  for(let i=0;i<34;i++)sample(1/30);
+  assert.deepEqual(sample(0),{scale:.5,overBudget:false});
+  for(let i=0;i<60;i++)sample(1/30);
+  assert.deepEqual(sample(0),{scale:.5,overBudget:true});
+});
+
+test('High backs off when increasing resolution causes a second slowdown',()=>{
+  const sample=highBudget();
+  for(let i=0;i<40;i++)sample(1/50);
+  const low=sample(0).scale;
+  let frames=0;
+  while(sample(0).scale===low&&frames++<300)sample(1/60);
+  assert.ok(sample(0).scale>low);
+  for(let i=0;i<40;i++)sample(1/50);
+  const retry=sample(0).scale;
+  for(let i=0;i<280;i++)sample(1/60);
+  assert.equal(sample(0).scale,retry);
+  for(let i=0;i<210;i++)sample(1/60);
+  assert.ok(sample(0).scale>retry);
+});
 
 test('a steady display at 60 Hz gets sharper after sustained headroom',()=>{
   const budget=frameBudget();

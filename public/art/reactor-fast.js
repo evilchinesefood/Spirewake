@@ -267,19 +267,7 @@ function materials(images){
       rect(g,'#a7f3ff',x+3,0,4,h);
     }
   });
-  const crate=sheet(512,512,(g,w,h)=>{
-    g.drawImage(images.hatch,0,0,w,h);
-    gradient(g,['#ff802840','#46211b2e','#090711af'],0,0,w,h);
-    for(const x of [0,457]){
-      pipe(g,x,0,55,h);
-      rect(g,heat,x+11,98,6,242);
-      rect(g,'#fff5b6',x+13,136,2,144);
-    }
-    gradient(g,['#ffc779','#562c23','#050511'],44,22,424,56);
-    caution(g,52,28,408,40);
-    light(g,256,47,332,172,'#ff942638');
-    g.drawImage(images.rail,0,444,w,68);
-  });
+  const crate=panel(images.cargo,heat);
   const duct=sheet(192,512,(g,w,h)=>{
     rect(g,'#090812',0,0,w,h);
     for(const x of [0,64,128])pipe(g,x,0,61,h,x===64);
@@ -315,7 +303,7 @@ function materials(images){
     rect(g,'#ffc967',19,16,w-38,4);
   });
   return {
-    core:corePanel(images),lava:molten(),grid,cap,duct,crate,
+    core:corePanel(images),lava:molten(),grid,cap,duct,crate,exchanger:panel(images.exchanger,ice),
     plaque:plaque('R7','REACTOR','CONTAINMENT','#ffba56'),
     liftSign:plaque('↑','LIFT','TURBINE HALL',ice),rail:texture(images.rail,true),
     dais:texture(images.dais,true),floor:panel(images.hatch),loft:panel(images.hatch,ice,true),
@@ -403,11 +391,11 @@ export function reactorCourse(images,arena=arenaFor('reactor')){
       for(let j=0;j<3;j++){
         const z=z0+j*span;
         wall('x',sign,sign>0?x1:x0,z,z+span,y0,y1,j===1?label:m.vent);
-        wall('x',-sign,sign>0?x0:x1,z,z+span,y0,y1,j===1?label:m.steel);
+        wall('x',-sign,sign>0?x0:x1,z,z+span,y0,y1,j===1?label:m.exchanger);
       }
       for(const s of [-1,1])wall('z',s,s<0?z0:z1,x0,x1,y0,y1,m.duct);
     }else if(kind==='step'){
-      box(x0,y0,z0,x1,y1-.19,z1,null,m.crate,m.vent);
+      box(x0,y0,z0,x1,y1-.19,z1,null,m.crate,m.exchanger);
       box(x0,y1-.19,z0,x1,y1,z1,m.floor,m.amber);
     }else{
       const trim=kind==='loft'?(z0>0?m.red:m.blue):m.cyan;

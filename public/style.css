@@ -374,7 +374,8 @@ h1 i{margin-left:.17em}
 }
 /* Fast mode renders the foreground independently of the dynamic world resolution. */
 body[data-screen=lobby] :is(.view-model,.barrel-fx,.render-layer){display:none}
-.view-model{position:fixed;left:calc(50% - 5vh);top:43vh;width:95vh;height:57vh;contain:strict;pointer-events:none;will-change:transform;transform-origin:51vh 55vh}
-.view-model img{position:absolute;left:5vh;top:-43vh;transform:translateX(-50%);height:100vh;width:auto;max-width:none}
-.view-model canvas{position:absolute;inset:0;width:100%;height:100%}
+.view-model{position:fixed;left:calc(50% - 10vh);top:40vh;width:110vh;height:70vh;contain:strict;pointer-events:none;will-change:transform;transform-origin:56vh 58vh}
+.view-model img,.view-model canvas{position:absolute;left:0;top:0;width:100%;height:100%;max-width:none}
+.cycle-layer{position:absolute;overflow:hidden;contain:strict}
+.cycle-layer img{will-change:transform}
 .barrel-fx{position:fixed;left:calc(50% - 20vh);top:35vh;width:60vh;height:60vh;pointer-events:none}

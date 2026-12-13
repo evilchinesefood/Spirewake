@@ -36,7 +36,8 @@ export function raster(ctx,sky,arena='spire') {
   // Packed channels are little-endian RGBA, just like ImageData.
   const foundry=arena==='reactor';
   const tintRB=foundry?0x4b0069:0x7a002f, tintG=foundry?0x3e00:0x5100;
-  const haze=new Uint8Array(512);
+  const haze=new Uint8Array(Math.max(512,height));
+  const span=Math.sqrt(sky[0]?.length??0),mid=span*.5;
   let fogStart=0;
   function begin(position,yaw,pitch,fov){
     eye=position;
@@ -171,13 +172,18 @@ export function raster(ctx,sky,arena='spire') {
     const uy=((c.u-a.u)*bx-(b.u-a.u)*dx)/area;
     const vx=((b.v-a.v)*dy-(c.v-a.v)*by)/area;
     const vy=((c.v-a.v)*bx-(b.v-a.v)*dx)/area;
-    const deck=material.density;
-    const map=material.rgba, stride=material.width;
+    // Horizontal surfaces have constant depth across each scanline
+    // regardless of yaw and pitch. Do the perspective division just once.
+    const horizontal=Math.abs(kx)<1e-11;
+    const solid=typeof material==='number';
+    const deck=solid?0:material.density;
+    const map=solid?null:material.rgba, stride=solid?0:material.width;
+    const long=dx/dy,up=by?bx/by:0,down=dy===by?0:(dx-bx)/(dy-by);
     const end=Math.min(height,Math.ceil(c.y-.5));
     for(let row=Math.max(0,Math.ceil(a.y-.5));row<end;row++){
       const y=row+.5-a.y;
-      const x0=a.x+dx*y/dy;
-      const x1=y<by?a.x+bx*y/by:b.x+(dx-bx)*(y-by)/(dy-by);
+      const x0=a.x+long*y;
+      const x1=y<by?a.x+up*y:b.x+down*(y-by);
       const left=Math.max(0,Math.ceil(Math.min(x0,x1)-.5));
       const right=Math.min(width,Math.ceil(Math.max(x0,x1)-.5));
       if(right<=left)continue;
@@ -192,6 +198,16 @@ export function raster(ctx,sky,arena='spire') {
         const lod=scale>.83?0:scale>.4?1:scale>.2?2:scale>.1?3:scale>.05?4:5;
         const level=material.levels[lod], texels=level.rgba, pitch=level.width;
         const factor=1/(1<<lod);
+        if(horizontal){
+          const w=factor/k,du=ux*w,dv=vx*w;
+          u*=w;v*=w;
+          for(let i=row*width+left;i<stop;i++,u+=du,v+=dv){
+            if(k<=depth[i])continue;
+            pixels[i]=texels[(u|0)+(v|0)*pitch];
+            depth[i]=k;
+          }
+          continue;
+        }
         for(let i=row*width+left;i<stop;i++,k+=kx,u+=ux,v+=vx){
           if(k<=depth[i])continue;
           const w=factor/k;
@@ -199,9 +215,22 @@ export function raster(ctx,sky,arena='spire') {
           depth[i]=k;
         }
       }else if(map) {
+        // Flat decks, ceilings and head-on grilles also have a constant
+        // depth across the row. Keep the alpha test for perforated metal.
+        if(horizontal){
+          const w=1/k,du=ux*w,dv=vx*w;
+          u*=w;v*=w;
+          for(let i=row*width+left;i<stop;i++,u+=du,v+=dv){
+            if(k<=depth[i])continue;
+            const pixel=map[(u|0)+(v|0)*stride];
+            if(pixel>>>31){pixels[i]=pixel;depth[i]=k;}
+          }
+          continue;
+        }
         for(let i=row*width+left;i<stop;i++,k+=kx,u+=ux,v+=vx) {
           if(k<=depth[i])continue;
-          const pixel=map[(u/k|0)+(v/k|0)*stride];
+          const w=1/k;
+          const pixel=map[(u*w|0)+(v*w|0)*stride];
           if(pixel>>>31){pixels[i]=pixel;depth[i]=k;}
         }
       } else {
@@ -212,22 +241,34 @@ export function raster(ctx,sky,arena='spire') {
     }
   }
 
+  function fogPixel(i,d){
+    const fog=haze[d*4|0],src=pixels[i],keep=256-fog;
+    const rb=((src&0xff00ff)*keep+tintRB*fog)>>>8&0xff00ff;
+    const green=((src&0xff00)*keep+tintG*fog)>>>8&0xff00;
+    pixels[i]=0xff000000|rb|green;
+  }
   // Sample the baked celestial sphere only for pixels without geometry.
   function backdrop(){
+    // A closed chamber has no sky. Avoid marching a view ray over its
+    // entire buffer, and keep the occasional seam the color of distant haze.
+    if(foundry){
+      for(let i=0;i<depth.length;i++){
+        const d=depth[i];
+        if(d>=fogStart)continue;
+        if(d>0)fogPixel(i,d);
+        else pixels[i]=0xff30253d;
+      }
+      return;
+    }
     let i=0;
     for(let y=0;y<height;y++){
       const forward=f*cp+(y-cy)*sp,dy=f*sp-(y-cy)*cp,ay=Math.abs(dy);
-      let dx=-cx*c-s*forward,dz=cx*s-c*forward;
-      for(let x=0;x<width;x++,i++,dx+=c,dz-=s){
-        if(depth[i]){
-          if(depth[i]<fogStart){
-            const fog=haze[depth[i]*4|0],src=pixels[i],keep=256-fog;
-            const rb=((src&0xff00ff)*keep+tintRB*fog)>>>8&0xff00ff;
-            const green=((src&0xff00)*keep+tintG*fog)>>>8&0xff00;
-            pixels[i]=0xff000000|rb|green;
-          }
-          continue;
-        }
+      const ox=-cx*c-s*forward,oz=cx*s-c*forward;
+      for(let x=0;x<width;x++,i++){
+        const d=depth[i];
+        if(d>=fogStart)continue;
+        if(d>0){fogPixel(i,d);continue;}
+        const dx=ox+x*c,dz=oz-x*s;
         const ax=Math.abs(dx),az=Math.abs(dz);
         let side,u,v,k;
         if(az>=ax&&az>=ay){
@@ -237,7 +278,8 @@ export function raster(ctx,sky,arena='spire') {
         } else {
           side=dy>0?4:5;u=dx;v=dy>0?-dz:dz;k=ay;
         }
-        pixels[i]=sky[side][(256+255.99*u/k|0)+((256+255.99*v/k|0)<<9)];
+        const scale=(mid-.01)/k;
+        pixels[i]=sky[side][(mid+scale*u|0)+(mid+scale*v|0)*span];
       }
     }
   }

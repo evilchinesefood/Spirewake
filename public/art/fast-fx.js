@@ -90,7 +90,7 @@ export function fastEffects(){
     if(round!==state.round||local!==id||state.time<clock)reset();
     round=state.round;clock=state.time;local=id;
     const {eye,cx,cy,f,height:h}=r.view;
-    const low=scale<.7,cap=scale<=.5&&state.map==='reactor'?56:low?80:pool.length;
+    const low=scale<.7,cap=scale<=.5?56:low?80:pool.length;
     if(slot>=cap)slot=0;
     const unit=Math.max(.7,h/440),thin=unit*.88;
     const project=p=>r.screen(p.x,p.y,p.z);

@@ -4,6 +4,7 @@
 import * as T from 'three';
 import {mesh,box,strut,cyl,shell,batch,seeded,teamColors} from './mesh.js';
 import {structure,casing,cable,iron,edge,copper,soot} from './foundry.js';
+import {plating} from './plating.js';
 import {compactArchitecture} from './arena.js';
 import {furnaceEffects} from './reactor-high-fx.js';
 
@@ -180,9 +181,7 @@ function flooring(group,arena){
   geom.setAttribute('color',new T.Float32BufferAttribute(colors,3));
   geom.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
   geom.computeVertexNormals();
-  const metal=casing('hatch').clone();
-  metal.vertexColors=true;metal.roughness=.69;metal.metalness=.65;
-  mesh(group,geom,metal);
+  mesh(group,geom,plating(true));
 }
 
 function galleries(g,fx,arena,panel){
@@ -208,7 +207,8 @@ function galleries(g,fx,arena,panel){
         const split=Math.max(1,Math.round(len/(solid?4:7)));
         for(let j=0;j<split;j++){
           const u=-len/2+len*(j+.5)/split;
-          const name=!solid?'rail':kind==='baffle'&&j===1?'turbine':'hatch';
+          const name=!solid?'rail':kind==='step'?(axis?'exchanger':'cargo'):
+            j===1?'turbine':axis?'exchanger':'hatch';
           label(name,u,y0+h*.46,.018,len/split-.028,solid?h-.37:h-.16);
         }
         strip(y1-.134,.047,len,.073,tint,true);
@@ -237,7 +237,11 @@ function galleries(g,fx,arena,panel){
         }
         strip(y0+.15,.045,len,.25,soot);
         if(kind==='step'){
-          label('warning',0,y1-.39,.053,len-.11,.21);
+          for(const x of [-1,1]){
+            const u=x*len*.4;
+            box(g,center+(axis?.057*side:u),y0+.17,depth+(axis?u:.057*side),
+              axis?.13:.35,.18,axis?.35:.13,iron);
+          }
         }else if(axis){
           for(const sign of [-1,1]){
             const zz=z+sign*4;
@@ -362,7 +366,7 @@ function enclosure(g,fx,panel){
     for(let j=-5;j<=5;j++){
       const z=j*5.64;
       for(let i=0;i<3;i++){
-        const plate=i===2?'hatch':(i+j)%3===0?'turbine':'hatch';
+        const plate=i===2?'hatch':(i+j)%3===0?'turbine':i===1?'exchanger':'hatch';
         panel(plate,wall-side*.017,[2.39,8.38,14.19][i],z,5.586,[4.72,5.9,5.57][i],turn);
       }
       box(g,wall-side*.12,8.5,z-2.75,.25,16.98,.29,iron);

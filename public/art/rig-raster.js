@@ -1,10 +1,48 @@
 // Depth-test moving armor against the very same reciprocal depth buffer as
 // the arena. Work in a single shared scratch buffer, one joint at a time.
+import {Matrix4} from 'three';
+import {firingPose} from './viewmodel.js';
+import {seeded} from './random.js';
 import {newRig,pose} from './motion.js';
-import {suitMeshes} from './suits.js';
+import {suitMeshes,detailBand} from './suits.js';
+
+const fullSizes=[22,57,131],reducedSizes=[22,57],minimalSizes=[32,76];
+
+// A tiny, tileable brushed finish is sufficient for the close CPU suit.
+// Sample in joint space so wear follows the plate as a limb turns.
+function finish(){
+  const rand=seeded(417),tile=new Int8Array(256*256);
+  for(let y=0;y<256;y++){
+    const grain=rand()*5-2.5;
+    for(let x=0;x<256;x++)tile[y*256+x]=grain+(rand()-.5)*13;
+  }
+  for(let n=0;n<580;n++){
+    const u=rand()*256,v=rand()*256,len=2+rand()**4*22,slope=(rand()-.5)*.56;
+    for(let x=0;x<len;x++){
+      const i=((v+x*slope&255)<<8)+(u+x&255);
+      tile[i]=-(9+rand()*24);
+      tile[(i+256)&65535]=12+rand()*32;
+    }
+  }
+  return tile;
+}
+const wear=finish(),surface=new WeakMap();
+function coordinates(geo){
+  if(!surface.has(geo)){
+    const {array:v,count}=geo.attributes.position;
+    const uv=new Float32Array(count*2);
+    for(let i=0;i<count;i++){
+      const j=i*3;
+      uv[i*2]=256+(v[j]+.64*v[j+2])*134;
+      uv[i*2+1]=256+(v[j+1]-.76*v[j+2])*134;
+    }
+    surface.set(geo,uv);
+  }
+  return surface.get(geo);
+}
 
 let projected=new Float32Array(6144);
-function part(view,m,mesh,tint){
+function part(view,m,mesh,tint,detail){
   const {eye,s,c,sp,cp,f,cx,cy}=view;
   const {geometry,lit,colors}=mesh;
   const verts=geometry.attributes.position.array,norm=geometry.attributes.normal.array;
@@ -41,10 +79,10 @@ function part(view,m,mesh,tint){
     a[j+4]=Math.min(255,colors[i+1]*light+shine*.94+tint[1]*bounce);
     a[j+5]=Math.min(255,colors[i+2]*light+shine*1.31+tint[2]*bounce);
   }
-  triangles(view,geometry.index.array,a);
+  triangles(view,geometry.index.array,a,detail&&!lit?coordinates(geometry):null);
 }
 
-function triangles({width,height,pixels,depth,f},idx,a){
+function triangles({width,height,pixels,depth,f},idx,a,uv){
   for(let i=0;i<idx.length;i+=3){
     const o=idx[i]*6,u=idx[i+1]*6,v=idx[i+2]*6;
     const x=a[o],y=a[o+1],ux=a[u]-x,uy=a[u+1]-y,vx=a[v]-x,vy=a[v+1]-y;
@@ -71,14 +109,39 @@ function triangles({width,height,pixels,depth,f},idx,a){
         const red=a[o+3]*g+a[u+3]*t+a[v+3]*h;
         const green=a[o+4]*g+a[u+4]*t+a[v+4]*h;
         const blue=a[o+5]*g+a[u+5]*t+a[v+5]*h;
-        pixels[index]=0xff000000|blue<<16|green<<8|red;
+        if(uv){
+          const n=o/3,j=u/3,l=v/3;
+          const tx=uv[n]*g+uv[j]*t+uv[l]*h;
+          const ty=uv[n+1]*g+uv[j+1]*t+uv[l+1]*h;
+          const scuff=wear[(tx&255)+((ty&255)<<8)];
+          pixels[index]=0xff000000|Math.min(255,Math.max(0,blue+scuff))<<16|
+            Math.min(255,Math.max(0,green+scuff))<<8|Math.min(255,Math.max(0,red+scuff));
+        }else pixels[index]=0xff000000|blue<<16|green<<8|red;
       }
     }
   }
 }
 
+// Test a conservative box around all limbs and the carried kit. Only
+// skip a pilot if every covered pixel has nearer opaque geometry. The
+// shadow, pose and event clock have already advanced, even behind cover.
+export function concealed({cx,cy,f,width,height,depth},p){
+  const radius=2.3;
+  if(p.z<6)return false;
+  const near=f/(p.z-radius),far=f/(p.z+radius);
+  const x0=Math.max(0,Math.floor(cx+(p.x-radius)*(p.x<radius?near:far)));
+  const x1=Math.min(width,Math.ceil(cx+(p.x+radius)*(p.x> -radius?near:far)));
+  const y0=Math.max(0,Math.floor(cy+(p.y-radius)*(p.y<radius?near:far)));
+  const y1=Math.min(height,Math.ceil(cy+(p.y+radius)*(p.y> -radius?near:far)));
+  for(let y=y0;y<y1;y++){
+    const limit=y*width+x1;
+    for(let i=y*width+x0;i<limit;i++)if(depth[i]<=near)return false;
+  }
+  return true;
+}
+
 export function squad(){
-  const rigs=new Map();
+  const rigs=new Map(),slide=new Matrix4(),action={};
   for(let i=0;i<3;i++)for(let team=0;team<2;team++)
     for(let lod=0;lod<=3;lod++)suitMeshes(i,team,lod);
   function draw(r,state,id,dt,lighting){
@@ -99,12 +162,14 @@ export function squad(){
       const pos=pilot.group.position,pt=r.transform(pos.x,pos.y+1,pos.z);
       const {f,cx,cy}=r.view;
       if(pt.z< -1||Math.abs(pt.x)>cx*pt.z/f+1.6||Math.abs(pt.y)>cy*pt.z/f+1.6)continue;
+      if(concealed(r.view,pt))continue;
       const k=f/Math.max(.1,pt.z);
       // Avoid forcing the heaviest mesh when the adaptive buffer has
       // already shrunk. Retain full detail for a close scope inspection.
       const budget=cy<185&&f<cy*2;
-      const tight=state.map==='reactor'&&cy<=113&&budget;
-      const lod=k<(tight?32:22)?0:k<(tight?76:57)?1:k<131||budget?2:3;
+      const tight=cy<=113&&budget;
+      const sizes=tight?minimalSizes:budget?reducedSizes:fullSizes;
+      const lod=pilot.detail=detailBand(k,pilot.detail,sizes,.9);
       const tint=lighting.sample({x:pos.x,y:pos.y+1.28,z:pos.z});
       if(state.map==='reactor'){
         const heat=Math.max(0,1-Math.hypot(pos.x,pos.z)/16);
@@ -112,13 +177,32 @@ export function squad(){
       }
       const inside=Math.abs(pos.z)>37&&Math.abs(pos.x)<8&&pos.y<8;
       tint[0]+=inside?60:4;tint[1]+=inside?22:6;tint[2]+=inside?4:20;
+      // Preserve the team hue at the center of a blast. A short orange
+      // response on the plates reads as contact even in deep shade.
+      const peak=Math.max(...tint);
+      if(peak>145){
+        const rolloff=(145+Math.min(85,(peak-145)*.24))/peak;
+        tint[0]*=rolloff;tint[1]*=rolloff;tint[2]*=rolloff;
+      }
+      const hit=Math.max(0,1-pilot.hitTime/.19)**2;
+      tint[0]+=hit*153;tint[1]+=hit*57;tint[2]+=hit*23;
+      if(lod>=2){
+        action.gun=pilot.weapon;
+        firingPose(action,pilot.shotKind,pilot.shotTime+.014);
+        if(pilot.weapon===3){
+          const angle=action.rotation*Math.PI/4;
+          slide.makeRotationZ(angle).setPosition(0,0,.023*Math.sin(angle*4));
+        }else if(pilot.weapon===2)slide.makeTranslation(0,.027*action.slide,.055*action.slide);
+        else slide.makeRotationZ(-.1*action.slide).setPosition(-.014*action.slide,0,.048*action.slide);
+        slide.premultiply(pilot.joints.gun.matrixWorld);
+      }
       for(const mesh of suitMeshes(pilot.style,pilot.team,lod)){
         let joint=pilot.joints[mesh.joint];
         if(!joint){
           if(mesh.joint!=='gun'+pilot.weapon)continue;
           joint=pilot.joints.gun;
         }
-        part(r.view,joint.matrixWorld.elements,mesh,tint);
+        part(r.view,mesh.moving?slide.elements:joint.matrixWorld.elements,mesh,tint,lod===3);
       }
     }
   }

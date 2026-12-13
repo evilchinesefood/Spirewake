@@ -127,16 +127,23 @@ test('switches lower and raise both models and a confirmed shot interrupts the d
   assert.ok(reduced.flash>0&&reduced.flash<=.52);
 });
 
-test('High hand animations reuse indexed geometry and preserve the static weapon',async()=>{
+async function loadFigures(){
   const ctx={fillRect(){},beginPath(){},moveTo(){},lineTo(){},stroke(){}};
   globalThis.document={createElement:()=>({getContext:()=>ctx}),createElementNS:()=>({addEventListener(){}})};
-  const {weapon,heldWeapon}=await import('../public/art/figures.js').finally(()=>delete globalThis.document);
+  return import('../public/art/figures.js').finally(()=>delete globalThis.document);
+}
+
+test('High hand animations share draw ranges and preserve other pilots and pickups',async()=>{
+  const {weapon,heldWeapon}=await loadFigures();
   for(const slot of [1,2,3]){
     const pickup=weapon(slot),hand=heldWeapon(slot),slide=hand.children[2];
+    const other=heldWeapon(slot);
     assert.equal(pickup.children.length,2);
     for(let i=0;i<2;i++){
       const original=pickup.children[i].geometry;
       const fixed=hand.children[i].geometry,moving=slide.children[i].geometry;
+      assert.equal(other.children[i].geometry,fixed);
+      assert.equal(other.slide.children[i].geometry,moving);
       assert.equal(original.drawRange.count,Infinity);
       assert.equal(fixed.index,original.index);
       assert.equal(moving.index,original.index);
@@ -148,8 +155,82 @@ test('High hand animations reuse indexed geometry and preserve the static weapon
     }
     hand.cycle({slide:1,charge:0,flash:0});
     assert.ok(slide.position.length()>.01);
+    assert.equal(other.slide.position.length(),0);
+    assert.equal(other.children[1].material.color.r,1);
+    assert.equal(other.slide.children[1].material.color.r,1);
     assert.equal(pickup.children[1].material.color.r,1);
     hand.cycle({slide:0,charge:1,flash:0});
     assert.equal(slide.position.length(),0);
+  }
+});
+
+test('a landing compresses the carried kit once and transitions never retain motion',()=>{
+  const animate=viewmodel();
+  const state={round:4,phase:'playing',time:0};
+  const body={alive:true,grounded:false,weapon:3,vx:0,vy:-16,vz:0};
+  const view={yaw:Math.PI-.001,pitch:0};
+  const tick=(dt=.02)=>{
+    state.time+=dt;
+    return {...animate(state,body,view,null,dt)};
+  };
+  const atRest=p=>assert.deepEqual([p.offsetX,p.offsetY,p.bank],[0,0,0]);
+  atRest(tick());
+  view.yaw=-Math.PI+.001;
+  const falling=tick();
+  assert.ok(falling.offsetY<0&&Math.abs(falling.offsetX)<.001,'wrapped yaw stays continuous');
+  body.vy=0;body.grounded=true;
+  const compression=tick(.055);
+  assert.ok(compression.offsetY>.03);
+  for(let i=0;i<45;i++)tick();
+  assert.ok(Math.abs(tick().offsetY)<1e-5);
+  body.vx=15;body.dodgeUntil=state.time+.18;
+  assert.ok(Math.abs(tick().bank)>.003);
+  view.zoom=true;atRest(tick());
+  view.zoom=false;view.reduceMotion=true;atRest(tick());
+  view.reduceMotion=false;atRest(tick(.4));
+  view.yaw=1;state.round++;atRest(tick());
+  assert.ok(tick().offsetX);
+  state.time=0;atRest(tick());
+});
+
+test('launcher advances one step for a single shot and three for a salvo',()=>{
+  for(const [kind,steps] of [['rocket',1],['salvo',3]]){
+    const state={time:0,phase:'playing',round:3};
+    const body={weapon:3,alive:true},animate=viewmodel();
+    let prev=0,distance=0;
+    for(let i=0;i<180;i++){
+      state.time=i/120;
+      const p=animate(state,body,{},i?null:{kind},1/120);
+      const delta=(p.rotation-prev+1)%1;
+      assert.ok(delta<.06,'no backwards ticks');
+      distance+=delta;
+      prev=p.rotation;
+    }
+    assert.ok(Math.abs(distance-steps)<1e-6);
+    assert.equal(prev,0);
+    assert.equal(animate(state,body,{reduceMotion:true},{kind},.016).rotation,0);
+  }
+});
+
+test('Fast emission and lamp tracks are registered to the current hand lens',async()=>{
+  const {kitLayout:layout}=await import('../public/art/baked/kit-layout.js');
+  const {handFlash,presentKit}=await loadFigures();
+  const hand=new T.Group(),cam=new T.PerspectiveCamera(57,16/9,.02,3);
+  presentKit(hand,{});
+  hand.updateMatrixWorld(true);
+  for(let slot=1;slot<=3;slot++){
+    const {region:[x,y,w,h],centers,meter}=layout.guns[slot];
+    assert.ok(x>=0&&y>=0&&x+w<=layout.height*1.1&&y+h<=layout.height*.7);
+    const p=new T.Vector3(...handFlash[slot]).applyMatrix4(hand.matrixWorld).project(cam);
+    const tip=muzzle(slot,0,0);
+    assert.ok(Math.abs(tip.x-p.x*cam.aspect*.5)<.5/layout.height);
+    assert.ok(Math.abs(tip.y+p.y*.5)<.5/layout.height);
+    if(slot===1){
+      assert.equal(centers.length,layout.cols*layout.rows);
+      for(const [u,v,r] of centers)assert.ok(u>x&&v>y&&v<y+h&&r>u&&r<x+w);
+    }else{
+      assert.equal(meter.length,slot===2?7:3);
+      for(const cell of meter)assert.equal(cell.length,6);
+    }
   }
 });

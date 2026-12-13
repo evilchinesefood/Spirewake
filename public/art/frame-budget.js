@@ -37,6 +37,48 @@ export function frameBudget() {
   };
 }
 
+// WebGL draws are asynchronous, so base this on presented frame intervals
+// without stalling the GPU for timings. Ignore the single worst interval
+// in each window (shader compilation, tab resume, etc). On a 60 Hz screen
+// a stable cadence is the only indication that we can try a sharper image.
+export function highBudget(){
+  let time=0,frames=0,worst=0,late=0,active=0,stable=0,pressure=0;
+  let trial=false,retry=0;
+  const result={scale:1,overBudget:false};
+  return function sample(seconds,playing=true){
+    if(!(seconds>0))return result;
+    const dt=Math.min(seconds,.1);
+    frames++;time+=dt;
+    if(playing)active++;
+    worst=Math.max(worst,dt);
+    if(dt>.021)late++;
+    if(frames<5||(time<.75&&!(time>=.25&&late>=4)))return result;
+    const rate=(frames-1)/(time-worst);
+    const slow=rate<58.5;
+    if(slow){
+      // Confirm pressure at the minimum size before changing renderer.
+      if(result.scale===.5)pressure+=time;
+      // If a sharper setting immediately misses budget, back off before
+      // trying again so we do not keep resizing the render targets.
+      if(trial)retry=Math.min(9,retry+3);
+      trial=false;
+      result.scale=Math.max(.5,result.scale-(rate<43?.1875:.125));
+      stable=0;
+    }else{
+      pressure=0;
+      stable=active>=frames*.8&&rate>=59&&late<=1?stable+time:0;
+      if(trial&&stable>=1.5){trial=false;retry=0;}
+      if(result.scale<1&&stable>=(rate>=70?1.5:3)+retry){
+        result.scale+=.0625;
+        trial=true;stable=0;
+      }
+    }
+    result.overBudget=pressure>=1;
+    frames=time=worst=late=active=0;
+    return result;
+  };
+}
+
 // Avoid a layout read after changing HUD text or the weapon transform.
 // Each renderer owns its observer, including during an arena switch.
 export function viewport(canvas) {

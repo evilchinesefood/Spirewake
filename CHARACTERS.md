@@ -8,14 +8,18 @@ All new model geometry, rigging and animation were created in this project. No c
 
 | Status | Model | Distinguishing parts | Triangles |
 |---|---|---|---|
-| Created | Bastion | Broad, low center of gravity, amber segmented visor, grille mask, hazard stripes, raised shoulder restraints, heavy greaves and twin jets | 856 / 2,952 / 7,156 / 15,588 |
-| Created | Wraith | Tall narrow frame, hood, split mint visor, ivory cheek guards and swept shoulder plates, wrapped collar, forked mantle and compact pack | 944 / 2,796 / 6,792 / 14,336 |
-| Created | Jackal | Midweight frame, swept copper ears, ringed red optics, fanged mask, finned shoulders and swept pack blades | 916 / 3,144 / 7,124 / 14,980 |
+| Created | Bastion | Broad, low center of gravity, amber segmented visor, grille mask, hazard stripes, raised shoulder restraints, overlapping knee plates and twin jets | 408 / 1,996 / 9,340 / 18,124 |
+| Created | Wraith | Tall narrow frame, hood, split mint visor, ivory cheek guards and swept shoulder plates, wrapped collar, forked mantle and compact pack | 432 / 2,132 / 8,460 / 16,364 |
+| Created | Jackal | Midweight frame, swept copper ears, ringed red optics, fanged mask, finned shoulders, shin guards and swept pack blades | 444 / 2,184 / 8,816 / 17,080 |
 | Created | Cinder and Cobalt paint for all three suits | Plate colors, contrasting edges, dark flexible joints, helmet lights and team beacons | Included above |
-| Created | Carried Shock Rifle, Rocket Launcher and Sniper Rifle for Fast mode and distant High mode pilots | Three compact meshes driven by the gun joint | Separate from armor |
-| Existing original project models | Carried Shock Rifle, Rocket Launcher and Sniper Rifle for High mode | Existing meshes in `public/art/figures.js` attached to the new hands and weapon rig | Separate from armor |
+| Created | Carried Shock Rifle, Rocket Launcher and Sniper Rifle for Fast mode and distant High mode pilots | Three compact meshes with articulated details at close range in Fast mode | Separate from armor |
+| Created | Carried Shock Rifle, Rocket Launcher and Sniper Rifle for High mode | Detailed and medium meshes in `public/art/figures.js`. The nearest models share the first-person moving parts and have individual charge lights | Separate from armor |
 
-`public/art/suits.js` builds and caches the geometry. In WebGL, `pilots.js` groups rigid plates into two skinned meshes per visible suit for painted surfaces and luminous details. The three highest detail levels switch with screen size. Near pilots retain detailed carried models. Distant pilots use the compact meshes scaled to keep the same effect origins. The changeover uses different approach and retreat thresholds to avoid flicker. Red and blue armor share vertex positions, normals and indices, with separate color buffers for team markings. In Fast mode, `rig-raster.js` projects and shades the same articulated parts using four detail levels and the arena’s depth buffer. All rigs share the motion solver in `motion.js`.
+`public/art/suits.js` builds and caches the geometry. In WebGL, `pilots.js` groups rigid plates into two skinned meshes per visible suit for painted surfaces and luminous details. Both renderers choose among four detail levels using the projected size of each pilot. Nearby pilots retain detailed carried models. Distant pilots use compact meshes scaled to keep the same effect origins. A lower threshold on retreat prevents flicker near a boundary. Red and blue armor share vertex positions, normals, joint weights, texture coordinates and indices. Color buffers retain separate team markings.
+
+In High mode, changing detail replaces the geometry on two existing meshes. The nearest pilots and the local player share fixed and moving geometry while their poses and emissive materials remain independent. In Fast mode, `rig-raster.js` checks the arena depth buffer before drawing the suit. It keeps the pose, effects and shadow active behind cover. Small areas of surface wear follow individual moving plates at the closest detail level.
+
+All rigs share the motion solver in `motion.js`. The three builds use distinct rests and shoulder positions. The solver fits the supporting grip to the arm’s reach before bending the elbow. The first-person hands follow turns, acceleration, landing and recovery in `viewmodel.js`. These offsets do not change the aim ray.
 
 The nine portrait and team badge images under `public/art/baked/pilot*.webp` were created by rendering the same updated geometry via `node tools/portraits.cjs`.
 
@@ -36,9 +40,9 @@ Each row is an original procedural animation applied to all three builds. The so
 | Created | Grapple | Free hand reaches along the tether, gun lowers and legs trail the pull |
 | Created | Jetpack | Suspended legs, exhaust and release into descent |
 | Created | Weapon change | Lower, exchange and raise the carried model |
-| Created | Shock Rifle | Short snap for the beam and a longer lift with opposite roll for the orb |
-| Created | Rocket Launcher | Delayed shoulder compression, upward kick and heavier salvo recoil |
-| Created | Sniper Rifle | Cheek tilt, higher grip, straight backward kick and gentle recovery |
+| Created | Shock Rifle | Short snap for the beam, longer lift with opposite roll for the orb, moving charge rails and seven lights |
+| Created | Rocket Launcher | Delayed shoulder compression, upward kick and a rotating housing that advances three steps for a salvo |
+| Created | Sniper Rifle | Cheek tilt, higher grip, backward scope travel, small roll and gentle recovery |
 | Created | Taking damage | Attacker-side flinch, head and torso deflection scaled by hit strength |
 | Created | Death and respawn | Knees fold, hands release, body rolls back and settles, then clears before a fresh stance |
 
@@ -50,7 +54,7 @@ Each row is an original procedural animation applied to all three builds. The so
 
 ## Verification
 
-Run `npm test` for the game suite. The twelve checks in `tests/motion.test.js` cover all three models, both teams, the level-of-detail meshes, shared team geometry, foot plants, yaw wrapping, jumps, dash, bounce, grapple, thrust, grip changes, recoil and recovery of all five firing actions, damage, death and respawn. The README documents the separate live benchmark against seven bots.
+Run `npm test` for the game suite. The thirteen checks in `tests/motion.test.js` cover all three models, both teams, the level-of-detail meshes, shared team geometry, foot plants, yaw wrapping, jumps, dash, bounce, grapple, thrust, grip changes, recoil and recovery of all five firing actions, damage, death and respawn. The checks in `tests/pilot-detail.test.js` cover shared geometry, independent animation, transitions and pickup proportions. `tests/discharges.test.js` covers the firing sequence and alignment of the first-person lights and effects. The README documents the separate live benchmark against seven bots.
 
 ### Original Ironbound capture and timings
 

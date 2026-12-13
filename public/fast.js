@@ -35,8 +35,11 @@ export async function createWorld(canvas,map='spire'){
   const industrial=map==='reactor'?await import('./art/reactor-fast.js'):null;
   const banners=[banner(0),banner(1)];
   const images={};
-  const names=['sky0','sky1','sky2','sky3','sky4','sky5','deck','gun1','gun2',
-    'gun3','drop1','drop3','supply','rail','lift','cinder','cobalt','turbine','hatch','dais','spire0','spire1'];
+  const skyFaces=industrial?[]:['sky0','sky1','sky2','sky3','sky4','sky5'];
+  const names=['gun1','gun2','gun3','cycle1','cycle2','cycle3','drop1','drop3','supply',
+    'rail','lift','cinder','cobalt','turbine','hatch','dais'];
+  if(industrial)names.push('cargo','exchanger');
+  else names.push(...skyFaces,'deck','spire0','spire1','gantry0','gantry1','dynamo','exchanger');
   await Promise.all(names.map(async name=>{
     const image=new Image();
     image.src='/art/baked/'+name+'.webp';
@@ -49,8 +52,10 @@ export async function createWorld(canvas,map='spire'){
   kit.setAttribute('aria-hidden','true');
   const shadeGun=handLight(kit,images);
   const shots=discharges(),barrel=barrelEffects(),animate=viewmodel();
-  const sky=names.slice(0,6).map(n=>texture(images[n]).rgba);
+  const sky=skyFaces.map(n=>texture(images[n]).rgba);
   const terrain=industrial?industrial.reactorCourse(images,layout):course(images);
+  // Let decoded sky and plating images go after transferring the textures.
+  const drops={rocket:images.drop3,sniper:images.drop1,health:images.supply};
   const environment=industrial?industrial.ambientReactor:ambient;
   const pilots=squad();
   const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
@@ -65,7 +70,31 @@ export async function createWorld(canvas,map='spire'){
     ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);
     ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();
   }
-  function draw(state,id,view,dt){
+  function resize(ratio){
+    lastRatio=ratio;
+    h=canvas.height=Math.round(scale*Math.min(510,Math.sqrt(358400/ratio)));
+    w=canvas.width=Math.round(h*ratio);
+    r=raster(ctx,sky,map);
+    bloom.width=Math.ceil(w/8);
+    bloom.height=Math.ceil(h/8);
+    vignette=ctx.createRadialGradient(w/2,h/2,h*.34,w/2,h/2,w*.62);
+    vignette.addColorStop(0,'#00000800');vignette.addColorStop(1,'#03061281');
+  }
+  // Warm the first-person layers, software rasterizer and pose solver on
+  // the detached canvas. No timer, input or live match state is involved.
+  function prepare(ratio){
+    const players=layout.teamSpawns.map((spawn,id)=>({...spawn,id,team:id>>2,
+      vx:0,vy:0,vz:0,pitch:0,grounded:true,alive:true,weapon:2,jumpAt:0,wallReady:0}));
+    const pickups=layout.supplies.map((item,id)=>({...item,id,available:true}));
+    const spawn={players,pickups,round:-1,time:0,countdown:3,phase:'playing',map,effects:[],flags:[],projectiles:[]};
+    const view={body:players[0],yaw:players[0].yaw,pitch:0,weapon:2};
+    // The second identical projection populates the opaque cache. The
+    // first live round resets the rig and light histories independently.
+    for(let i=0;i<2;i++)draw(spawn,0,view,0,Math.max(.25,ratio));
+    ctx.clearRect(0,0,w,h);
+    renderMs=0;
+  }
+  function draw(state,id,view,dt,ratio=Math.max(.25,size.width/size.height)){
     const start=performance.now();
     const busy=state?.players[id]?.alive && !state.countdown && state.phase==='playing';
     const next=document.hidden?scale:budget(dt,renderMs,busy && !r?.view.cached);
@@ -73,17 +102,7 @@ export async function createWorld(canvas,map='spire'){
     const frameDt=dt;
     dt=Math.min(.08,dt);
     elapsed+=dt;
-    const ratio=Math.max(.25,size.width/size.height);
-    if(!r||ratio!==lastRatio){
-      lastRatio=ratio;
-      h=canvas.height=Math.round(scale*Math.min(510,Math.sqrt(358400/ratio)));
-      w=canvas.width=Math.round(h*ratio);
-      r=raster(ctx,sky,map);
-      bloom.width=Math.ceil(w/8);
-      bloom.height=Math.ceil(h/8);
-      vignette=ctx.createRadialGradient(w/2,h/2,h*.34,w/2,h/2,w*.62);
-      vignette.addColorStop(0,'#00000800');vignette.addColorStop(1,'#03061281');
-    }
+    if(!r||ratio!==lastRatio)resize(ratio);
     const me=state?.players[id],body=view.body||me;
     const eye=me?{x:body.x,y:body.y+(me.alive?1.55:.6),z:body.z}:industrial?{x:-11,y:6.95,z:15}:{x:-31,y:18,z:47};
     const yaw=me?view.yaw:-.62+Math.sin(elapsed*.15)*.08;
@@ -104,10 +123,10 @@ export async function createWorld(canvas,map='spire'){
     }
     r.finish();
     if(!kit.isConnected)canvas.after(kit,barrel.layer);
-    kit.hidden=!me?.alive||view.zoom||state?.phase!=='playing';
-    const sway=motion&&body?.grounded&&view.moving?Math.sin(elapsed*12)*.012:0;
-    const tip=kit.hidden?null:muzzle(pose.gun,sway,pose.back,pose.lift,pose.roll,pose.drop);
-    barrel.update(pose.trigger,pose.gun,tip,frameDt,scale<.7);
+    const hidden=!me?.alive||!!view.zoom||state?.phase!=='playing';
+    if(kit.hidden!==hidden)kit.hidden=hidden;
+    const tip=kit.hidden?null:muzzle(pose.gun,pose.offsetX,pose.back,pose.lift,pose.roll,pose.drop,pose.offsetY,pose.bank);
+    barrel.update(pose.trigger,pose.gun,tip,frameDt,scale<.7,!motion);
     if(!me)return;
 
     const screen=r.screen;
@@ -157,7 +176,7 @@ export async function createWorld(canvas,map='spire'){
       const span=k*(1.11+.056*Math.cos(elapsed*2));
       ctx.save();
       ctx.translate(p.x,p.y);ctx.rotate(.045*Math.sin(elapsed*1.5));
-      ctx.drawImage(images[kind==='rocket'?'drop3':kind==='health'?'supply':'drop1'],-span,-span*.5,span*2,span);
+      ctx.drawImage(drops[kind],-span,-span*.5,span*2,span);
       ctx.restore();
       ctx.globalCompositeOperation='lighter';
       for(let j=0;j<5;j++){
@@ -207,5 +226,5 @@ export async function createWorld(canvas,map='spire'){
     ctx.fillRect(0,0,w,h);
     renderMs=performance.now()-start;
   }
-  return {draw,dispose:()=>{size.dispose();kit.remove();barrel.layer.remove();}};
+  return {prepare,draw,dispose:()=>{size.dispose();kit.remove();barrel.layer.remove();}};
 }

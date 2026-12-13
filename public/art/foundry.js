@@ -39,7 +39,7 @@ export function casing(name) {
     const map=surface('baked/'+name+'.webp',true);
     const mat=new T.MeshStandardMaterial({map,roughnessMap:arm,metalnessMap:arm,normalMap:relief,
       roughness:.81,metalness:.43,normalScale:new T.Vector2(1.5,1.5),
-      emissive:0xffffff,emissiveMap:map,emissiveIntensity:name==='hatch'?.025:.21});
+      emissive:0xffffff,emissiveMap:map,emissiveIntensity:name==='hatch'?.025:name==='dynamo'?.78:name.startsWith('gantry')?.61:.21});
     tiles.set(name,mat);
   }
   return tiles.get(name);
@@ -74,6 +74,11 @@ export function loft(g,x,y,z,rows,color,power=.51,steps=24,light=false){
 }
 export function cast(g,x,y,z,w,h,d,paint,cut=.12,light=false) {
   const a=Math.min(w,h,d)*cut,half=h/2;
+  // Narrow engravings and inspection lights do not need six rings of
+  // sixteen vertices. Preserve the beveled edge even on the narrow strip.
+  if(Math.min(w,h,d)<.012)return loft(g,x,y,z,
+    [[-half,w-2*a,d-2*a],[-half+a,w,d],[half-a,w,d],[half,w-2*a,d-2*a]],
+    paint,.32,8,light);
   return loft(g,x,y,z,[[-half,w-2*a,d-2*a],[-half+a*.4,w-.64*a,d-.64*a],
     [-half+a,w,d],[half-a,w,d],[half-a*.4,w-.64*a,d-.64*a],[half,w-2*a,d-2*a]],
     paint,.32,16,light);

@@ -1,17 +1,19 @@
 import {seeded} from './random.js';
 
-// Coordinates of the three muzzles on the baked gun art, relative to the
-// reticle in viewport heights. Follow the CSS pivot through sway and recoil.
-const tips=[null,[.111,.163],[.107,.172],[.082,.199]];
-export function muzzle(gun,sway,kick,lift=0,roll=0,drop=0){
+import {kitLayout} from './baked/kit-layout.js';
+
+// Use the same projected discharge point as the underlying 3D art.
+// The crop begins at (-.1,-.1) relative to the center of the viewport.
+const tips=kitLayout.guns.map(g=>g&&g.tip.map(p=>p/kitLayout.height-.1));
+export function muzzle(gun,sway,kick,lift=0,roll=0,drop=0,vertical=Math.abs(sway),bank=0){
   const [x,y]=tips[gun];
   // A pull toward the shoulder grows the silhouette. Pitch follows a
   // little later, so the muzzle traces an arc instead of a diagonal line.
-  const angle=lift*.151-kick*.028+roll*.037-drop*.31;
+  const angle=lift*.151-kick*.028+roll*.037-drop*.31+bank;
   const scale=1+Math.max(0,kick)*.092;
   const c=Math.cos(angle)*scale,s=Math.sin(angle)*scale;
   const dx=sway+roll*.018+drop*.072;
-  const dy=Math.abs(sway)+Math.max(0,kick)*.062+drop*.405;
+  const dy=vertical+Math.max(0,kick)*.066+drop*.405;
   return {x:.46+dx+(x-.46)*c-(y-.48)*s,y:.48+dy+(x-.46)*s+(y-.48)*c,
     transform:'translate3d('+dx*100+'vh,'+dy*100+'vh,0) rotate('+angle+'rad) scale('+scale+')'};
 }
@@ -42,7 +44,7 @@ export function barrelEffects(){
     ctx.lineCap='round';
   }
   const particles=Array.from({length:49},()=>({}));
-  let age=0,count=0,kind,weapon,style,seed;
+  let age=0,count=0,kind,weapon,style,seed,originX,originY;
   function emit(e,low){
     kind=e.kind;style=styles[kind];seed=e.id;
     const rand=seeded(seed);
@@ -72,11 +74,11 @@ export function barrelEffects(){
   function stroke(color,width,alpha){
     ctx.strokeStyle=color;ctx.lineWidth=width;ctx.globalAlpha=alpha;ctx.stroke();
   }
-  function draw(tip,low){
+  function draw(tip,low,reduced){
     ctx.clearRect(-144,-108,432,432);
     const {color,core}=style;
     const x=tip.x*720,y=tip.y*720;
-    const hot=Math.max(0,1-age/.132),power=hot*hot;
+    const hot=Math.max(0,1-age/.132)*(reduced?.52:1),power=hot*hot;
     const plasma=kind==='orb'||kind==='beam',sniper=kind==='sniper';
     const radius=sniper?17:plasma?27:42;
     // Expanding curls of smoke remain after the short luminous impulse.
@@ -139,7 +141,7 @@ export function barrelEffects(){
       const p=particles[i],t=age/p.life;
       if(t>=1)continue;
       const flight=124*(1-Math.exp(-age*8)),fall=age*age*(plasma?120:535);
-      const u=x+p.vx*flight,v=y+p.vy*flight+fall;
+      const u=originX+p.vx*flight,v=originY+p.vy*flight+fall;
       const alpha=Math.min(1,(1-t)*2,Math.max(0,(u*u+v*v-170)/730));
       const tail=(1-t)*(sniper?28:14)+2;
       ctx.beginPath();ctx.moveTo(u,v);
@@ -152,7 +154,7 @@ export function barrelEffects(){
     }
     ctx.globalAlpha=1;
   }
-  function update(shot,gun,tip,dt,low){
+  function update(shot,gun,tip,dt,low,reduced=false){
     if(!tip||gun!==weapon){
       layer.hidden=true;
       weapon=gun;
@@ -160,14 +162,16 @@ export function barrelEffects(){
     if(!tip)return;
     if(shot){
       resize(low);
-      emit(shot,low);
+      emit(shot,low||reduced);
+      if(reduced)count=Math.ceil(count*.4);
+      originX=tip.x*720;originY=tip.y*720;
       layer.hidden=false;
     }else{
       if(layer.hidden)return;
       age+=dt;
     }
     if(age>=.4||age>=.32&&(kind==='orb'||kind==='beam'))layer.hidden=true;
-    else draw(tip,low);
+    else draw(tip,low||reduced,reduced);
   }
   return {layer,update};
 }

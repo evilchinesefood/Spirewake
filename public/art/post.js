@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {deckReflections} from './plating.js';
 
 // A second, tightly cropped depth map follows the player. Only the cheapest
 // articulated shell on each skeleton is rendered here. The much larger
@@ -31,8 +32,8 @@ function pilotShadows(renderer) {
     for(const model of soldiers.values()){
       let proxy=proxies.get(model);
       if(!proxy) {
-        const shell=model.levels[0][0];
-        proxy=new T.SkinnedMesh(shell.geometry,material);
+        const shell=model.layers[0];
+        proxy=new T.SkinnedMesh(model.shells[0][0],material);
         proxy.bind(shell.skeleton,new T.Matrix4());
         proxy.frustumCulled=false;
         proxies.set(model,proxy);scene.add(proxy);
@@ -104,16 +105,25 @@ export function postProcess(renderer,industrial=false) {
       varying vec2 v;
       varying vec3 ray;
       const vec3 luma=vec3(.2126,.7152,.0722);
-      // Suppress stair steps along diagonal contrast edges while keeping
-      // ordinary panel detail and straight edges sharp.
+      // Estimate local contrast in perceptual space. Only high-contrast
+      // edges pay for the extra two samples tangent to the edge.
+      float level(vec3 c){return sqrt(clamp(dot(c,luma),0.,1.8));}
       vec3 resolveEdges(vec3 c){
-        vec2 d=vec2(pixel.x,0.);
-        vec2 e=vec2(0.,pixel.y);
-        vec3 x=texture2D(frame,v+d).rgb+texture2D(frame,v-d).rgb;
-        vec3 y=texture2D(frame,v+e).rgb+texture2D(frame,v-e).rgb;
-        vec2 delta=vec2(dot(x-2.*c,luma),dot(y-2.*c,luma));
-        float weight=smoothstep(.062,.34,min(abs(delta.x),abs(delta.y)));
-        return mix(c,(x+y)*.25,.31*weight);
+        vec2 d=vec2(pixel.x,0.),e=vec2(0.,pixel.y);
+        vec3 right=texture2D(frame,v+d).rgb,left=texture2D(frame,v-d).rgb;
+        vec3 up=texture2D(frame,v+e).rgb,down=texture2D(frame,v-e).rgb;
+        float l=level(left),r=level(right),u=level(up),b=level(down),m=level(c);
+        float high=max(m,max(max(l,r),max(u,b)));
+        float low=min(m,min(min(l,r),min(u,b)));
+        float contrast=high-low;
+        if(contrast<max(.075,high*.125))return c;
+        vec2 perpendicular=vec2(b-u,r-l);
+        float strongest=max(abs(perpendicular.x),abs(perpendicular.y));
+        vec2 along=pixel*perpendicular*(.83/max(.025,strongest));
+        vec3 pair=.5*(texture2D(frame,v+along).rgb+texture2D(frame,v-along).rgb);
+        float bias=abs(m-(l+r+u+b)*.25)/contrast;
+        vec3 edge=mix(c,pair,.69*smoothstep(.05,.36,contrast));
+        return mix(edge,.25*(left+right+up+down),.33*smoothstep(.31,.96,bias));
       }
       float distanceAt(vec2 p) {
         return clip.x*clip.y/(clip.y+(clip.x-clip.y)*texture2D(depthMap,p).r);
@@ -183,12 +193,12 @@ export function postProcess(renderer,industrial=false) {
           halo=.36*halo+.16*(texture2D(glare,v+a).rgb+texture2D(glare,v-a).rgb+
                               texture2D(glare,v+b).rgb+texture2D(glare,v-b).rgb);
         }
-        color+=halo*(details?1.08:.63);
+        color+=halo*(details?.91:.6);
         float lum=dot(color,luma);
-        color=mix(vec3(lum),color,1.078);
+        color=mix(vec3(lum),color,1.046);
         color*=mix(vec3(.85,.965,1.1),vec3(1.105,1.02,.922),smoothstep(.03,.39,lum));
         color=max(color-.002,0.);
-        color=color*(1.3*color+.17)/(color*(1.14*color+.45)+.137);
+        color=color*(1.239*color+.181)/(color*(1.16*color+.443)+.135);
         color*=1.11-.57*dot(v-.5,v-.5);
         gl_FragColor=vec4(color,1.);
         #include <colorspace_fragment>
@@ -198,6 +208,7 @@ export function postProcess(renderer,industrial=false) {
   return {
     begin(eye,soldiers,resolution){
       uniforms.details.value=resolution>.68;
+      deckReflections.value=uniforms.details.value;
       uniforms.movingShadow.value=!!soldiers && resolution>.56;
       if(uniforms.movingShadow.value)shadows.render(eye,soldiers);
       renderer.getDrawingBufferSize(size);

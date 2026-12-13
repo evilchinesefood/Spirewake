@@ -12,11 +12,20 @@ async function run(browser) {
     const next=window.requestAnimationFrame;
     window.frameTimes=[];
     window.buffers=[];
+    window.activeWindows=[];
     window.requestAnimationFrame=callback=>next.call(window,time=>{
       callback(time);
       if(callback.name!=='draw')return;
       const now=performance.now();
       frameTimes.push(now);
+      // A stationary respawn camera can reuse the entire opaque pass. Keep
+      // those samples in the overall result and time live play separately.
+      if(document.body.dataset.screen==='playing' && !document.getElementById('hud').hidden &&
+         !document.getElementById('crosshair').hidden && !document.getElementById('count').textContent){
+        const last=activeWindows.at(-1),i=frameTimes.length-1;
+        if(last && last[1]===i-1)last[1]=i;
+        else activeWindows.push([i,i]);
+      }
       const canvas=document.querySelector('.render-layer');
       if(!canvas)return;
       const previous=buffers.at(-1),mode=canvas.id==='fast-layer'?'Fast':'High';
@@ -29,7 +38,7 @@ async function run(browser) {
   await page.waitForSelector('body[data-screen="playing"]',{timeout:60000});
   await page.waitForTimeout(2500);
   const mode=await page.evaluate(()=>document.getElementById('fast-layer')?'Fast':'High');
-  await page.evaluate(()=>{frameTimes.length=buffers.length=0;});
+  await page.evaluate(()=>{frameTimes.length=buffers.length=activeWindows.length=0;});
   const duration=Number(process.env.SECONDS_TO_TEST||30);
   const end=Date.now()+duration*1000;
   const wait=ms=>page.waitForTimeout(ms);
@@ -66,7 +75,7 @@ async function run(browser) {
   }
   const data=await page.evaluate(()=>{
     const canvas=document.querySelector('.render-layer');
-    return {times:frameTimes,buffers,buffer:[canvas.width,canvas.height],mode:canvas.id==='fast-layer'?'Fast':'High'};
+    return {times:frameTimes,buffers,activeWindows,buffer:[canvas.width,canvas.height],mode:canvas.id==='fast-layer'?'Fast':'High'};
   });
   const t=data.times, total=t.at(-1)-t[0];
   const ms=t.slice(1).map((time,i)=>time-t[i]).sort((a,b)=>a-b);
@@ -74,8 +83,18 @@ async function run(browser) {
   for(let start=t[0];start+1000<=t.at(-1);start+=1000){
     seconds.push(t.filter(time=>time>=start&&time<start+1000).length);
   }
+  const activeMs=[];
+  let durationMs=0;
+  for(const [first,last] of data.activeWindows){
+    durationMs+=t[last]-t[first];
+    for(let i=first;i<last;i++)activeMs.push(t[i+1]-t[i]);
+  }
+  activeMs.sort((a,b)=>a-b);
+  const active={windows:data.activeWindows,durationMs,intervals:activeMs.length,
+    fps:durationMs?1000*activeMs.length/durationMs:null,
+    p95Ms:activeMs[Math.floor(activeMs.length*.95)]??null};
   const summary={browser:browser.version(),viewport,startMode:mode,endMode:data.mode,buffer:data.buffer,
-    durationMs:total,frames:t.length,fps:(t.length-1)*1000/total,seconds,
+    durationMs:total,frames:t.length,fps:(t.length-1)*1000/total,seconds,active,
     minSecond:Math.min(...seconds),overBudget:ms.filter(dt=>dt>1000/60).length,
     medianMs:ms[Math.floor(ms.length*.50)],p99Ms:ms[Math.floor(ms.length*.99)]};
   console.log(summary);

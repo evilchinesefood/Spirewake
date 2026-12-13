@@ -18,17 +18,23 @@ function illuminate(r,light,stride,wide){
   if(Math.abs(a.x)*f>cx*a.z+R*Math.sqrt(f*f+cx*cx) ||
      Math.abs(a.y)*f>cy*a.z+R*Math.sqrt(f*f+cy*cy))return;
   if(wide && a.z<=R+.1){
-    wide.push({x:a.x,y:a.y,z:a.z,inv:1/(R*R),gain,
+    wide.push({x:a.x,y:a.y,z:a.z,inv:1/(R*R),low:f/(a.z+R),gain,
       red:color>>16,green:color>>8&255,blue:color&255});
     return;
   }
-  // When the near plane intersects a volume its center can be behind
-  // the eye. A projected center would push that light outside the viewport.
-  const k=a.z>R?f/a.z:0,sx=cx+a.x*k,sy=cy+a.y*k;
-  const rad=a.z>R+.1?R*f/(a.z-R):width+height;
-  const rx=rad*(1+Math.abs(a.x)/Math.max(1,a.z)),ry=rad*(1+Math.abs(a.y)/Math.max(1,a.z));
-  const l=Math.max(0,Math.floor(sx-rx)),right=Math.min(width,Math.ceil(sx+rx));
-  const top=Math.max(0,Math.floor(sy-ry)),bottom=Math.min(height,Math.ceil(sy+ry));
+  // Use the tangent rays of the light sphere for the screen bounds.
+  // Projecting a box at its nearest depth can cover the entire arena
+  // even if only a sliver of a flash is visible. Keep the full viewport
+  // when the sphere crosses the eye plane.
+  let l=0,top=0,right=width,bottom=height;
+  if(a.z>R+.1){
+    const plane=a.z*a.z-R*R,scale=f/plane;
+    const sx=cx+scale*a.x*a.z,sy=cy+scale*a.y*a.z;
+    const rx=scale*R*Math.sqrt(plane+a.x*a.x);
+    const ry=scale*R*Math.sqrt(plane+a.y*a.y);
+    l=Math.max(0,Math.floor(sx-rx));right=Math.min(width,Math.ceil(sx+rx));
+    top=Math.max(0,Math.floor(sy-ry));bottom=Math.min(height,Math.ceil(sy+ry));
+  }
   if(l>=right||top>=bottom)return;
   const low=f/(a.z+R),high=f/Math.max(.01,a.z-R),inv=1/(R*R);
   const red=color>>16,green=color>>8&255,blue=color&255;
@@ -78,11 +84,13 @@ function illuminate(r,light,stride,wide){
 // Evaluate their shared 4x4 samples together and touch the wall only once.
 // Scorch marks keep their own world-space pattern and are drawn first.
 function overlappingLights({width,height,cx,cy,f,depth,rgba},wide){
+  let low=Infinity;
+  for(const light of wide)low=Math.min(low,light.low);
   for(let y=0;y<height;y+=4){
     const bottom=Math.min(y+4,height);
     for(let x=0,idx=y*width;x<width;x+=4,idx+=4){
       const d=depth[idx];
-      if(!d)continue;
+      if(d<low)continue;
       const u=(x-cx+.5)/d,v=(y-cy+.5)/d,z=f/d;
       let red=0,green=0,blue=0;
       for(let i=0;i<wide.length;i++){
@@ -245,7 +253,9 @@ export function lightField(surface=floorY){
       lamp.cost=(sq(eye.x-lamp.x)+sq(eye.y-lamp.y)+sq(eye.z-lamp.z)+2)/(lamp.gain*lamp.radius);
     }
     lights.sort((a,b)=>a.cost-b.cost);
-    const budget=scale<.67?3:scale<.83?5:9;
+    // At minimum resolution, keep the two strongest nearby sources.
+    // The full list still drives the response on armor and hands.
+    const budget=scale<.5?2:scale<.67?3:scale<.83?5:9;
     wide.length=0;
     for(let i=0;i<Math.min(lights.length,budget);i++){
       const l=lights[i];

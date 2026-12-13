@@ -9,7 +9,7 @@ export const colors={rocket:0xff772e,sniper:0x9e88ff,health:0x37ffac};
 const gold=0xffc45d;
 const dark=0x182133;
 const steel=0x65738a;
-const ring=new T.TorusGeometry(.63,.048,10,52);
+const ring=new T.TorusGeometry(.63,.048,6,32);
 const wire=new T.CylinderGeometry(.036,.036,1,6);
 const up=new T.Vector3(0,1,0);
 
@@ -171,24 +171,24 @@ export function skyrail(arena,scene,lights,layout=arenaFor()){
     map.colorSpace=T.SRGBColorSpace;
     silhouettes[kind]=new T.SpriteMaterial({map,alphaTest:.36,transparent:false});
   }
-  const caseModel=medkit();
+  const caseModel=medkit(),smallCase=medkit(true);
   const loot=supplies.map(({kind,x,y,z})=>{
     const root=new T.Group();
     root.position.set(x,y,z);
-    let model;
-    if(kind==='health'){
-      model=caseModel.clone();
-    } else {
-      model=weapon(kind==='rocket'?3:1);
-      model.scale.setScalar(1.48);
-      model.position.z=kind==='rocket'?.385:.594;
+    const slot=kind==='rocket'?3:1;
+    const model=kind==='health'?caseModel.clone():weapon(slot);
+    const compact=kind==='health'?smallCase.clone():weapon(slot,true);
+    if(kind!=='health')for(const item of [model,compact]){
+      item.scale.setScalar(1.48);
+      item.position.z=kind==='rocket'?.385:.594;
     }
     const pivot=new T.Group();
     root.add(pivot);
-    pivot.add(model);
+    pivot.add(model,compact);
     const distant=new T.Sprite(silhouettes[kind]);
     distant.scale.set(2.5,1.25,1);
     root.add(distant);
+    distant.visible=model.visible=false;
     glow(pivot,colors[kind],2.8,.53);
     // Light shaft with soft sides and a falloff towards the top.
     const beam=new T.ShaderMaterial({
@@ -199,7 +199,7 @@ export function skyrail(arena,scene,lights,layout=arenaFor()){
     });
     const shaft=mesh(root,new T.PlaneGeometry(2.35,4),beam,0,2.2,0);
     scene.add(root);
-    return {root,pivot,model,distant,shaft};
+    return {root,pivot,model,compact,distant,shaft};
   });
   const ropes=Array.from({length:8},()=>mesh(scene,wire,finish(gold,true)));
   const previous=new Map(),foot=new T.Vector3(),plume=new T.Vector3();
@@ -214,20 +214,22 @@ export function skyrail(arena,scene,lights,layout=arenaFor()){
     const pulse=tick>=1/35;
     if(pulse)tick=0;
     for(const m of markers)m.quaternion.copy(camera.quaternion);
-    loot.forEach(({root,pivot,model,distant,shaft},i)=>{
+    loot.forEach(({root,pivot,model,compact,distant,shaft},i)=>{
       root.visible=state?.pickups[i].available??true;
+      if(!root.visible)return;
       pivot.position.y=1.17+.11*Math.sin(time*3+i);
-      const threshold=(view.zoom?75:23)+(distant.visible?0:3);
-      distant.visible=!!distant.material.map.image && camera.position.distanceToSquared(root.position)>threshold**2;
+      // A compact spinning model bridges the gap to the distant sprite.
+      // Use both thresholds on zoom and give each transition a narrow margin.
+      const distance=camera.position.distanceToSquared(root.position)*(view.zoom?.09:1);
+      distant.visible=!!distant.material.map.image && distance>(distant.visible?23:26)**2;
       distant.position.y=pivot.position.y;
-      model.visible=!distant.visible;
+      model.visible=distance<(model.visible?10:8)**2;
+      compact.visible=!model.visible&&!distant.visible;
       pivot.rotation.y=supplies[i].kind==='health'?time*.86:1.57+time*1.12;
       shaft.rotation.y=camera.rotation.y;
-      if(root.visible){
-        const p=supplies[i];
-        lights.offer(foot.set(p.x,p.y+1.02,p.z),colors[p.kind],7.8+.72*Math.sin(time*4+i),4.6,true);
-      }
-      if(root.visible && pulse && (i+Math.floor(time*35))%6===0){
+      const p=supplies[i];
+      lights.offer(foot.set(p.x,p.y+1.02,p.z),colors[p.kind],7.8+.72*Math.sin(time*4+i),4.6,true);
+      if(pulse && (i+Math.floor(time*35))%6===0){
         const {x,y,z,kind}=supplies[i];
         fx.emit(x+.57*Math.sin(time*7+i),y+.28,z+.57*Math.cos(time*7+i),colors[kind],1,.88,4);
       }

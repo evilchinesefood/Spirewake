@@ -96,7 +96,7 @@ async function render() {
           fore.rotation.set(.3,0,-.07*s);
           j['hand'+i].position.copy(fore.position).add(new T.Vector3(0,-.318,0).applyQuaternion(fore.quaternion));
         }
-        const [shell,lit]=pilot.levels[2];
+        const [shell,lit]=pilot.layers;
         shell.castShadow=shell.receiveShadow=true;
         lit.material.toneMapped=false;
         // Retain the same amber slit, mint night optics and four red

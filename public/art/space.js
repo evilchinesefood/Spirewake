@@ -28,10 +28,13 @@ const planetSurface = `
     float clouds=terrain(vec3(lat*91.,p.x*8.,p.z*9.));
     vec3 base=mix(vec3(.014,.025,.092),vec3(.12,.42,.68),smoothstep(.26,.74,bands));
     base=mix(base,vec3(.81,.74,.72),smoothstep(.48,.75,clouds)*bands);
+    // Low copper bands on the storm fronts catch the grazing light.
+    base=mix(base,vec3(.55,.23,.135),.39*smoothstep(.65,.93,bands)*(1.-clouds));
     float daylight=dot(n,normalize(sun));
     float illumination=.027+1.27*smoothstep(-.12,.78,daylight);
     float rim=pow(1.-max(dot(n,normalize(cameraPosition-worldOrigin())),0.),4.);
-    vec3 col=base*illumination+vec3(.12,.52,1.)*rim*(.08+1.72*smoothstep(-.30,.55,daylight));
+    vec3 air=vec3(.12,.52,1.)*rim*(.09+1.35*smoothstep(-.30,.55,daylight));
+    vec3 col=base*illumination+air+vec3(.28,.61,.85)*rim*rim*rim;
     gl_FragColor=vec4(col,1.);
     #include <colorspace_fragment>
   }`;
@@ -52,10 +55,11 @@ function planet(parent, position, radius) {
   rings.position.copy(p.position);
   rings.rotation.set(1.24,0,.0);
   rings.rotateY(.29);
-  // Flat rings have no thickness. The four radial bands share a single
+  // Flat rings have no thickness. The radial bands share a single
   // transparent draw and carry opacity as vertex alpha.
   const positions=[],colors=[],idx=[];
-  for (const [inner,outer,opacity] of [[1.19,1.53,.19],[1.54,1.56,.35],[1.58,1.68,.14],[1.73,1.74,.44]]) {
+  for (const [inner,outer,opacity] of [[1.125,1.142,.13],[1.19,1.295,.17],[1.3,1.41,.26],
+    [1.416,1.432,.48],[1.44,1.53,.14],[1.54,1.56,.39],[1.58,1.68,.16],[1.73,1.74,.44]]) {
     for(let i=0;i<=160;i++){
       const a=i*Math.PI/80, x=radius*Math.cos(a), y=radius*Math.sin(a);
       const j=positions.length/3;
@@ -130,7 +134,7 @@ export function buildSpace(scene,industrial=false) {
   for(let i=0;i<95;i++) {
     const a=rand()*Math.PI*2, r=20+rand()*82;
     const x=Math.cos(a)*r, z=Math.sin(a)*(r+14);
-    const y=-13-rand()*26+(r>54 ? rand()*45 : 0);
+    const y=-15-rand()*26+(r>54 ? rand()*18 : 0);
     const s=(.3+rand()*rand()*3.4)*(r>58?1.32:1);
     const chunk=mesh(debris,new T.IcosahedronGeometry(1),finish([0x626b67,0x475658,0x666759][i%3]),x,y,z);
     chunk.rotation.set(rand()*5,rand()*5,rand()*5);

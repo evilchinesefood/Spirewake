@@ -35,6 +35,19 @@ test('Fast culls offscreen faces and keeps the nearest opaque surface',()=>{
   assert.equal(world.screen(0,0,-1).z,1);
 });
 
+test('the constant-depth scanline keeps holes in a grille open to the surface behind it',()=>{
+  const {world,quad,pixel}=frame();
+  const plate=0xff3555aa,metal=0xffaabbcc;
+  const grate={width:2,height:2,rgba:new Uint32Array([0,metal,metal,0])};
+  world.face(quad(2,2,2),grate);
+  world.face(quad(4,4),plate);
+  world.finish();
+  for(const [x,y,expected] of [[6,6,plate],[24,6,metal],[6,24,metal],[24,24,plate]]){
+    assert.equal(pixel(x,y),expected);
+    assert.ok(Math.abs(world.view.depth[y*32+x]-(expected===plate?4:8))<.0001);
+  }
+});
+
 test('Fast selects a distant mip without modifying the source quad',()=>{
   const {world,quad,pixel}=frame();
   const levels=Array.from({length:6},(_,i)=>{
@@ -92,4 +105,40 @@ test('Fast filters a receding deck by distance even on a single long quad',()=>{
   world.finish();
   assert.equal(pixel(16,31),0xff112200);
   assert.ok(pixel(16,18)>pixel(16,31));
+});
+
+test('each cubemap face can use a different export resolution from the screen',()=>{
+  const ctx={canvas:{width:40,height:24},createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),putImageData(){}};
+  for(const size of [128,512,768]){
+    const sky=Array.from({length:6},(_,n)=>new Uint32Array(size*size).fill(0xff408090+n));
+    const world=raster(ctx,sky);
+    for(const [i,[yaw,pitch]] of [[0,0],[-Math.PI/2,0],[Math.PI,0],[Math.PI/2,0],[0,Math.PI/2],[0,-Math.PI/2]].entries()){
+      world.begin({x:0,y:0,z:0},yaw,pitch,90);
+      world.finish();
+      assert.equal(world.view.pixels[12*40+20],0xff408090+i);
+      assert.ok(world.view.pixels.every(pixel=>pixel>>>24===255));
+    }
+  }
+  const room=raster(ctx,[],'reactor');
+  room.begin({x:0,y:0,z:0},0,0,90);
+  room.finish();
+  assert.ok(room.view.pixels.every(pixel=>pixel>>>24===255));
+});
+
+test('hidden pilots are culled only when the whole projected pose is covered',async()=>{
+  const {concealed}=await import('../public/art/rig-raster.js');
+  const {world}=frame();
+  const {depth}=world.view;
+  const center={x:0,y:0,z:12};
+  depth.fill(4);
+  assert.equal(concealed(world.view,center),true);
+  assert.equal(concealed(world.view,{...center,z:4}),false);
+  depth[16*32+13]=0;
+  assert.equal(concealed(world.view,center),false);
+  depth.fill(1);
+  assert.equal(concealed(world.view,center),false);
+  depth.fill(4);
+  depth[16*32+31]=0;
+  assert.equal(concealed(world.view,{x:10,y:0,z:12}),false);
+  assert.equal(concealed(world.view,center),true);
 });

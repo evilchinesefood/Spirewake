@@ -13,13 +13,17 @@ const fs=require('node:fs');
     fs.writeFileSync('public/art/baked/'+name+'.webp',Buffer.from(uri.split(',')[1],'base64'));
     console.log(name);
   });
-  await page.goto(process.env.ORIGIN||'http://127.0.0.1:4178/bake.html');
+  await page.exposeFunction('saveLayout',data=>{
+    const banner='// Projected from the hand camera by tools/bake.cjs. Coordinates are relative to the cropped kit.\n';
+    fs.writeFileSync('public/art/baked/kit-layout.js',banner+'export const kitLayout='+JSON.stringify(data,null,2).replace(/\[\s+(?:\d+,\s+)+\d+\s+\]/g,match=>match.replace(/\s+/g,''))+';\n');
+  });
+  await page.goto(new URL('/bake.html',process.env.ORIGIN||'http://127.0.0.1:4178').href);
   await page.evaluate(async subset=>{
     const T=await import('three');
     const {lights}=await import('/world.js');
     const {buildSpace}=await import('/art/space.js');
     const {tower,asteroid,route}=await import('/art/arena.js');
-    const {weapon,hands,medkit}=await import('/art/figures.js');
+    const {weapon,hands,medkit,presentKit,heldWeapon,handFlash}=await import('/art/figures.js');
     const {loads}=await import('/art/foundry.js');
     await Promise.all(loads);
     const renderer=new T.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true});
@@ -33,31 +37,100 @@ const fs=require('node:fs');
     env.mapping=T.EquirectangularReflectionMapping;
     env.needsUpdate=true;
     const cam=new T.PerspectiveCamera(90,1,.01,950);
-    renderer.setSize(512,512);
-    if(!subset)for(const [i,angles] of [[0,0],[0,-Math.PI/2],[0,Math.PI],[0,Math.PI/2],[Math.PI/2,0],[-Math.PI/2,0]].entries()){
+    // The moon and drifting rocks use the level key and rim lights.
+    // Without illumination these physical materials bake as black spots.
+    if(!subset||subset.includes('sky'))lights(scene);
+    renderer.setSize(768,768);
+    if(!subset||subset.includes('sky'))for(const [i,angles] of [[0,0],[0,-Math.PI/2],[0,Math.PI],[0,Math.PI/2],[Math.PI/2,0],[-Math.PI/2,0]].entries()){
       cam.rotation.set(...angles,0,'YXZ');
       renderer.render(scene,cam);
       await saveFrame('sky'+i);
     }
+    if(subset==='sky')return;
     scene.clear();
     lights(scene,true);
     scene.environment=env;
     const held=new T.Group();
-    held.position.set(.234,-.224,-.447);
-    held.rotation.set(.056,.157,-.052);
-    held.scale.setScalar(.55);
+    presentKit(held,{});
     scene.add(held);
     held.add(hands());
     const lens=new T.PerspectiveCamera(57,16/9,.02,3);
-    if(!subset||subset.includes('kit'))for(let i=1;i<=3;i++){
-      const gun=weapon(i);
-      held.add(gun);
-      renderer.setSize(1920,1080);
-      renderer.render(scene,lens);
-      await saveFrame('gun'+i);
-      held.remove(gun);
+    // Retain a guard band below and to the right. Rotating the kit when
+    // sprinting must never reveal the lower edge of a texture.
+    const height=1080, width=1920, cols=4, rows=3, frames=cols*rows;
+    const x0=width/2-height*.1,y0=height*.4;
+    const w=height*1.1,h=height*.7;
+    const data={height,cols,rows,guns:[null]};
+    const canvasFor=(width,height)=>{
+      const c=document.createElement('canvas');
+      c.width=width;c.height=height;return c;
+    };
+    if(!subset||subset.includes('kit')||subset.includes('actions')){
+      renderer.setSize(w,h);
+      lens.setViewOffset(width,height,x0,y0,w,h);
+      const project=(object,x,y,z)=>{
+        const p=new T.Vector3(x,y,z).applyMatrix4(object.matrixWorld).project(lens);
+        return [Math.round((p.x+1)*w*.5),Math.round((1-p.y)*h*.5)];
+      };
+      for(let i=1;i<=3;i++){
+        const gun=heldWeapon(i),moving=gun.slide;
+        held.add(gun);
+        gun.cycle({slide:0,charge:1,flash:0});
+        moving.visible=false;
+        renderer.render(scene,lens);
+        await saveFrame('gun'+i);
+        const tip=project(held,...handFlash[i]);
+        const meter=i===1?[]:Array.from({length:i===2?7:3},(_,n)=>{
+          // Cover the top and forward lip of each lamp, projected separately.
+          // Perspective changes the outline and size down the length of the kit.
+          const y=i===2?.178:.286,z=i===2?.102-n*.024:-.082-n*.05;
+          const w=i===2?.037:.024,h=i===2?.0035:.005,d=i===2?.0065:.011;
+          return [[-w,h,-d],[w,h,-d],[w,h,d],[w,-h,d],[-w,-h,d],[-w,-h,-d]]
+            .map(([x,dy,dz])=>project(held,x,y+dy,z+dz));
+        });
+        // Write depth with the glove and body, then render the moving
+        // parts into transparent pixels. The real 3D occlusion at every
+        // stop keeps collars and cables on the correct side of the rails.
+        const original=[];
+        const mask=new T.MeshBasicMaterial({colorWrite:false});
+        held.traverseVisible(obj=>{
+          if(!obj.isMesh)return;
+          original.push([obj,obj.material]);obj.material=mask;obj.renderOrder=-1;
+        });
+        moving.visible=true;
+        const pieces=[],centers=[];
+        let left=w,top=h,right=0,bottom=0;
+        for(let k=0;k<frames;k++){
+          const slide=k/(frames-1);
+          gun.cycle({slide,rotation:slide,charge:1,flash:0});
+          renderer.render(scene,lens);
+          if(i===1)centers.push([...project(moving,0,.175,.145),...project(moving,.047,.175,.145)]);
+          const part=canvasFor(w,h),g=part.getContext('2d');
+          g.drawImage(canvas,0,0);
+          const {data}=g.getImageData(0,0,w,h);
+          for(let n=3;n<data.length;n+=4){
+            if(data[n]<8)continue;
+            const x=(n>>2)%w,y=Math.floor((n>>2)/w);
+            left=Math.min(x,left);right=Math.max(x,right);
+            top=Math.min(y,top);bottom=Math.max(y,bottom);
+          }
+          pieces.push(part);
+        }
+        for(const [obj,mat] of original){obj.material=mat;obj.renderOrder=0;}
+        mask.dispose();
+        if(left>=right||top>=bottom)throw Error('Missing animation for '+i);
+        left=Math.max(0,left-3);top=Math.max(0,top-3);
+        const pw=Math.ceil((right-left+4)/2)*2,ph=Math.ceil((bottom-top+4)/2)*2;
+        const strip=canvasFor(cols*pw,rows*ph),g=strip.getContext('2d');
+        pieces.forEach((part,n)=>g.drawImage(part,left,top,pw,ph,(n%cols)*pw,Math.floor(n/cols)*ph,pw,ph));
+        await save('cycle'+i,strip.toDataURL('image/webp',.925));
+        data.guns.push({tip,region:[left,top,pw,ph],meter,centers});
+        held.remove(gun);
+      }
+      await saveLayout(data);
     }
     held.removeFromParent();
+    if(subset==='actions')return;
     function orthographic(w,h,x,y,z){
       const c=new T.OrthographicCamera(-w/2,w/2,h/2,-h/2,.01,200);
       c.position.set(x,y,z);

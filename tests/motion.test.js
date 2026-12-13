@@ -138,3 +138,23 @@ test('hands move first, the shoulder follows and all five firing actions recover
   assert.ok(shots.orb.kick>shots.beam.kick&&shots.beam.twist*shots.orb.twist<0);
   assert.ok(shots.salvo.kick>shots.rocket.kick);
 });
+
+test('the support palm follows its mount through recoil, strafe, jump and weapon draws',()=>{
+  for(const id of [4,5,6]){
+    const {r,tick}=scene(id);
+    const mounts=new Map();
+    for(const weapon of [2,1,3,2]){
+      for(let i=0;i<72;i++){
+        tick({weapon,fire:i===23,strafe:.29*Math.sin(i*.16),jump:i===38,pitch:.62*Math.sin(i*.22)});
+        assert.ok(r.alive);
+        const {hand0,gun,arm0,fore0}=r.joints;
+        const local=hand0.position.clone().sub(gun.position).applyQuaternion(gun.quaternion.clone().invert());
+        if(!mounts.has(r.weapon))mounts.set(r.weapon,local);
+        assert.ok(mounts.get(r.weapon).distanceTo(local)<1e-5);
+        assert.ok(Math.abs(arm0.position.distanceTo(fore0.position)-.322)<1e-5);
+        assert.ok(Math.abs(hand0.position.distanceTo(fore0.position)-.344)<1e-5);
+      }
+    }
+    assert.equal(mounts.size,3);
+  }
+});

@@ -1,5 +1,5 @@
 import {viewmodel} from './art/viewmodel.js';
-import {viewport} from './art/frame-budget.js';
+import {viewport,highBudget} from './art/frame-budget.js';
 import {discharges} from './art/discharges.js';
 import {barrelParticles} from './art/high-particles.js';
 import {lighting,atmosphere,shock,fire,ion} from './art/furnace.js';
@@ -11,8 +11,8 @@ import * as T from 'three';
 import {arenaFor} from '../shared/arena.js';
 import {buildArena} from './art/arena.js';
 import {buildSpace} from './art/space.js';
-import {makePilot,animatePilot} from './art/pilots.js';
-import {createFlag, waveFlag, heldWeapon, hands, muzzleZ} from './art/figures.js';
+import {makePilot,animatePilot,releasePilot} from './art/pilots.js';
+import {createFlag, waveFlag, heldWeapon, hands, muzzleZ, handFlash, presentKit} from './art/figures.js';
 import {mesh, finish, glow, teamColors, seeded} from './art/mesh.js';
 
 const ico = new T.IcosahedronGeometry(1,0);
@@ -170,7 +170,8 @@ export async function createWorld(canvas,map='spire') {
   // Bound fill cost on high-DPI screens. Scale only the 3D buffer so the HUD
   // and aim point stay at native resolution, even on integrated graphics.
   const native = new URLSearchParams(location.search).get('quality') === 'native';
-  let resolution=1, sampleTime=0, frames=0, overBudget=false;
+  const budget=highBudget();
+  let resolution=1,overBudget=false;
   renderer.autoClear=false;
   renderer.setClearColor(0x0b1422);
   const scene=new T.Scene();
@@ -240,18 +241,12 @@ export async function createWorld(canvas,map='spire') {
   let walking=0;
 
   const size=viewport(canvas);
-  function resize(dt) {
+  function resize(dt,playing) {
     if (!native && dt>0 && !document.hidden) {
-      frames++;
-      sampleTime+=dt;
-      if (sampleTime>=1.5) {
-        const fps=frames/sampleTime;
-        overBudget=resolution<=.5 && fps<59.5;
-        const next=fps<59.5 ? Math.max(.5,resolution-.125) : fps>65 ? Math.min(1,resolution+.0625) : resolution;
-        if(next!==resolution)lastW=0;
-        resolution=next;
-        frames=sampleTime=0;
-      }
+      const next=budget(dt,playing);
+      if(next.scale!==resolution)lastW=0;
+      resolution=next.scale;
+      overBudget=next.overBudget;
     }
     const w=size.width,h=size.height;
     if(w===lastW && h===lastH)return;
@@ -277,11 +272,7 @@ export async function createWorld(canvas,map='spire') {
       let model=soldiers.get(p.id);
       const team=state.mode==='dm'?0:p.team;
       if(!model||model.team!==team||p.style!=null&&p.style!==model.style){
-        if(model){
-          model.group.removeFromParent();
-          model.levels[0][0].skeleton.dispose();
-          model.footprint.material.dispose();
-        }
+        if(model)releasePilot(model);
         model=makePilot(p.id,team,p.style);
         model.group.traverse(obj=>{
           if(obj.material?.isMeshStandardMaterial)obj.receiveShadow=true;
@@ -305,7 +296,7 @@ export async function createWorld(canvas,map='spire') {
         model.footprint.quaternion.setFromUnitVectors(forward,floorNormal);
       }
       if(model.flash){
-        lightsFX.offer(model.spark.getWorldPosition(segment),model.weapon===2?shock:fire,
+        lightsFX.offer(model.spark.getWorldPosition(segment),model.spark.material.color,
            19*Math.max(0,1-model.shotTime/.086),5.7);
       }
     }
@@ -470,7 +461,7 @@ export async function createWorld(canvas,map='spire') {
 
   function draw(state,localId,view={},dt=1/60) {
     const frameDt=dt;
-    resize(dt);
+    resize(dt,state?.phase==='playing'&&!state.countdown&&!!state.players[localId]?.alive);
     dt=Math.max(0,Math.min(dt,.10));
     elapsed+=dt;
     const me=state?.players.find(p=>p.id===localId);
@@ -486,7 +477,7 @@ export async function createWorld(canvas,map='spire') {
       else camera.position.lerp(eye,damp(68,dt));
       const events=freshShots(state);
       const pose=animate(state,me,view,events.find(e=>e.owner===localId),frameDt);
-      const {gun:active,back,roll,lift,drop,flash,heat}=pose;
+      const {gun:active,flash,heat}=pose;
       const motion=view.reduceMotion ? 0 : 1;
       const yaw=view.yaw??me.yaw;
       const speed=Math.hypot(body.vx,body.vz);
@@ -496,14 +487,11 @@ export async function createWorld(canvas,map='spire') {
       bank+=(T.MathUtils.clamp(side/13,-1,1)-bank)*damp(12,dt);
       const moving=body.grounded?Math.min(1,speed/10):0;
       walking+=(moving-walking)*damp(14,dt);
-      const sway=Math.sin(elapsed*12)*walking*motion;
       camera.rotation.set(view.pitch??me.pitch,yaw,
         -motion*bank*(.025+rush*.038),'YXZ');
       camera.fov=view.zoom?27:78+motion*(walking*2+rush*9);
       lastRound=state.round;
-      held.position.set(.234+sway*.009-motion*bank*.023+roll*.015+drop*.07,
-        -.224-drop*.38+Math.abs(sway)*.008-motion*(rush*.04+body.vy*.0016),-.447+back*.068);
-      held.rotation.set(.056+lift*.136-drop*.52,.157+roll*.034,-.052+sway*.016-motion*bank*.099+roll*.102+drop*.34);
+      presentKit(held,pose);
       firstWeapons[active].cycle(pose);
       for(let i=1;i<=3;i++)firstWeapons[i].visible=i===active;
       lightsFX.begin(resolution);
@@ -514,7 +502,7 @@ export async function createWorld(canvas,map='spire') {
       muzzle.visible=core.visible=flare.visible=flash>.01;
       muzzle.material.color.set(pose.color??0x54dcff);
       muzzle.material.opacity=flash;
-      muzzle.position.set(0,.028,muzzleZ[active]);
+      muzzle.position.fromArray(handFlash[active]);
       core.position.copy(muzzle.position);
       flare.position.copy(muzzle.position);
       core.material.opacity=flare.material.opacity=muzzle.material.opacity;

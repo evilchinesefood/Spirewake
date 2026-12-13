@@ -82,6 +82,15 @@ test('a blast leaves a cooling mark, then round changes and time rewinds clear i
   }
 });
 
+test('a light centered beyond the viewport still reaches the visible edge of the deck',()=>{
+  for(const [x,y,edge] of [[8,0,32*96+94],[-8,0,32*96+1],[0,6,48],[0,-6,63*96+48]]){
+    const {pixels,update}=scene();
+    update({projectiles:[{...orb,x,y}]});
+    assert.ok(pixels[edge]>paint);
+    assert.equal(pixels[center],paint);
+  }
+});
+
 test('contact shadows darken the receiving deck only',()=>{
   const {r,light,pixels,depth}=scene();
   const rig=newRig(0,0);

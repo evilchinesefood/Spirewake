@@ -894,6 +894,7 @@ async function setRenderer(requested) {
     if(token!==generation) return;
     const fresh=await module.createWorld(replacement,map);
     if(token!==generation) {fresh.dispose?.();return;}
+    if(!socket)fresh.prepare?.(innerWidth/Math.max(1,innerHeight));
     layer?.remove();
     world?.dispose?.();
     replacement.id=fast?'fast-layer':'high-layer';

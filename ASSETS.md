@@ -1,6 +1,6 @@
 # Unreal Quake 2026 graphics credits
 
-This inventory covers the graphics pass on top of `fc5e28b`. All new meshes were built in the project. The six externally sourced files are surface scans from Poly Haven. The game loads local copies and needs no external asset service.
+This inventory covers the graphics passes since `fc5e28b`. All new meshes were built in the project. The six externally sourced files are surface scans from Poly Haven. The game loads local copies and needs no external asset service.
 
 ## Armor and firing animations
 
@@ -21,7 +21,7 @@ No new third-party assets were added in this pass.
 | Created | Reactor High scenery and effects | `public/art/reactor-high.js` and `reactor-high-fx.js` build the assembly, molten surfaces, machinery, signage, lights and particles. They reuse the project materials and CC0 scans credited below |
 | Created | Reactor Fast scenery and effects | `public/art/reactor-fast.js` builds and textures the room using original procedures and existing game textures |
 | Created | Six team badges and three suit portraits | `public/art/baked/pilot{0,1,2}-{0,1}.webp` and `pilot{0,1,2}.webp` are original renders of the [Ironbound models](CHARACTERS.md) using `tools/portraits.cjs` |
-| Created | Map cards and Reactor lobby backdrop | `public/art/baked/map-spire.webp` and `map-reactor.webp` are captures of the two project arenas in High mode |
+| Created | Map cards and Reactor lobby backdrop | `public/art/baked/map-spire.webp` and `map-reactor.webp` are captures of the two project arenas in High mode using `tools/map-previews.cjs` |
 
 This update adds no external assets. Existing font and sound credits are in the [README](README.md) and [audio inventory](CREDITS.md).
 
@@ -50,7 +50,11 @@ All paths below are relative to `public/art/` unless otherwise indicated. “Cre
 | Created | Shock Rifle with insulated coils, cable loops, cool illuminated rails and charge gauge | `figures.js`, `baked/gun2.webp` |
 | Created | Rocket Launcher with ribbed housing, heat bands, inset vents and copper tubing | `figures.js`, `baked/gun3.webp`, `baked/drop3.webp` |
 | Created | Sniper Rifle with scalloped optic, lens markings, gold collars and recessed hardware | `figures.js`, `baked/gun1.webp`, `baked/drop1.webp` |
-| Created | Updated first-person armored glove and cuff shared by the three 1920×1080 weapon renders | `figures.js`, included in the three gun images |
+| Created | First-person glove with armored knuckles, wrist guard and cuff | `figures.js`, included in the three 1188×756 weapon crops from a 1920×1080 camera |
+| Created | Twelve poses each for the moving optic, charge rails and rotating housing | `baked/cycle1.webp`, `baked/cycle2.webp`, `baked/cycle3.webp`. The projection data in `baked/kit-layout.js` aligns the flash, lens and charge lights. `tools/bake.cjs` exports these from the 3D models |
+| Created | Twin Spire gantries and engine grilles, surface reflections and team lights | `gantry.js`, `plating.js`, `baked/gantry0.webp`, `baked/gantry1.webp`, `baked/dynamo.webp` |
+| Created | Heat exchanger fans and stenciled Reactor freight cases | `baked/exchanger.webp`, `baked/cargo.webp`. These and the gantry panels use the scans above and the included [Barlow fonts](public/fonts/OFL.txt) under SIL OFL 1.1. See `tools/panels.cjs` |
+| Created | Planet rings, storm bands and lit debris in the six 768×768 sky views | `space.js`, `baked/sky0.webp` through `baked/sky5.webp` via `tools/bake.cjs` |
 | Created | Bastion, Wraith and Jackal models, Cinder and Cobalt finishes, carried equipment, rigs and procedural animation | `suits.js`, `pilots.js`, `motion.js`, `rig-raster.js`. See [the itemized credits](CHARACTERS.md). |
 | Created | Reinforced medical case with green cross, edge guards and status lights | `figures.js`, `baked/supply.webp` |
 | Created | Pickup plinths and segmented metal rings | `skyrail.js`, `course.js`, `baked/dais.webp` |
@@ -62,7 +66,7 @@ All paths below are relative to `public/art/` unless otherwise indicated. “Cre
 | Created | 1024² chevron lift face and extractor grille, 1024×256 louvered rail | `baked/lift.webp`, `baked/turbine.webp`, `baked/rail.webp` |
 | Created | Runtime 1536×4608 floor atlas, route markings, light pools, cast shadows, scattered paint and debris | `course.js` |
 | Created | Rim, gate and fill lighting, reflective metal response, highlight roll-off, warm highlights and cooler shadows | `../world.js`, `post.js`, `foundry.js` |
-| Created | Updated map selection thumbnail rendered in Twin Spire | `arena-preview.jpg` |
+| Created | Earlier Twin Spire preview render | `arena-preview.jpg` |
 
 The panels were generated with `tools/panels.cjs` and the model renders with `tools/bake.cjs`. The existing [Barlow Condensed Black](https://github.com/jpt/barlow) font used on the signs is by the Barlow Project Authors, [SIL Open Font License 1.1](public/fonts/OFL.txt). Other retained artwork includes the project's nebula, sky, underlying deck and tower renders (`nebula.jpg`, `baked/sky0.webp` through `sky5.webp`, `baked/deck.webp`, `baked/spire0.webp` and `baked/spire1.webp`). The menu portrait and sound banks were unchanged. See [audio credits](CREDITS.md).
 

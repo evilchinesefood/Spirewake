@@ -1,3 +1,4 @@
+import {gantry} from './gantry.js';
 import {laneLight} from './lane-light.js';
 import {terrainStrips,baseWalls,platforms,supplies,pads} from '../../shared/arena.js';
 import {texture} from './raster.js';
@@ -140,30 +141,8 @@ export function course(images){
   }
   const deck=deckMap(images),panel=filtered(images.lift),plate=filtered(images.hatch),rail=filtered(images.rail);
   const emblems=[filtered(images.cinder),filtered(images.cobalt)], turbine=filtered(images.turbine);
-  // Recessed underside with a light well and diagonal supports. The fixture
-  // replaces a single flat shadow face below every floating platform.
-  const fixture=new OffscreenCanvas(384,384),g=fixture.getContext('2d');
-  g.drawImage(images.hatch,0,0,384,384);
-  g.fillStyle='#040b1bbe';g.fillRect(0,0,384,384);
-  const wash=g.createRadialGradient(192,192,52,192,192,244);
-  wash.addColorStop(0,'#44eaff89');wash.addColorStop(1,'#024b8300');
-  g.fillStyle=wash;g.fillRect(0,0,384,384);
-  g.translate(192,192);
-  for(let side=0;side<4;side++){
-    g.rotate(Math.PI/2);
-    g.drawImage(images.rail,-192,-191,384,30);
-    g.fillStyle='#081122';g.fillRect(-143,-157,286,18);
-    g.fillStyle='#58dffa';g.fillRect(-83,-155,166,4);
-    for(let j=-7;j<=7;j++){
-      g.fillStyle='#cfe7ee82';g.fillRect(14*j,-139,9,3);
-    }
-    g.save();g.rotate(Math.PI/4);
-    g.fillStyle='#070e1c';g.fillRect(-14,-235,28,144);
-    g.fillStyle='#637680';g.fillRect(-10,-232,4,140);
-    g.fillStyle='#ffa655';g.fillRect(6,-193,3,84);
-    g.restore();
-  }
-  const underside=texture(fixture,true);
+  const underside=texture(images.dynamo,true),exchanger=filtered(images.exchanger);
+  const spans=[texture(images.gantry0,true),texture(images.gantry1,true)];
   const dais=texture(images.dais,true);
   function plane(a,b,c,d,mat,visible){
     const w=mat.width||1,h=mat.height||1;
@@ -211,7 +190,7 @@ export function course(images){
         box(x-.09,0,z,x+.09,8.21,z+.22,steel,steel,color);
       }
     } else {
-      box(x0,pillar?0:y0,z0,x1,y1-.16,z1,plate,pillar?panel:base&&y0===0?emblems[inside]:rail,pillar?turbine:rail);
+      box(x0,pillar?0:y0,z0,x1,y1-.16,z1,plate,pillar?panel:base&&y0===0?emblems[inside]:rail,pillar?exchanger:rail);
     }
     box(x0,y1-.16,z0,x1,y1-.065,z1,color);
     box(x0,y1-.065,z0,x1,y1,z1,plate,steel);
@@ -253,7 +232,7 @@ export function course(images){
       box(px-.45,.05,dir*50.66-.5,px+.45,6.2,dir*50.66+.5,steel,rail,turbine);
       for(let n=0;n<4;n++){
         const xx=(25+(n%2)*7)*sign,zz=(4+n*10)*dir,hi=11+(n*13)%17;
-        box(xx-3.4,-9,zz-4,xx+3.4,hi,zz+4,rail,turbine,turbine);
+        box(xx-3.4,-9,zz-4,xx+3.4,hi,zz+4,rail,n%2?turbine:exchanger,exchanger);
         box(xx-3.7,hi-1.1,zz-4.3,xx+3.7,hi-.8,zz+4.3,steel,trim);
         for(const offset of [-1.52,1.52]){
           const u=xx+offset,top=hi+4.1+.66*offset+(n%2)*1.55;
@@ -263,25 +242,26 @@ export function course(images){
       }
       const x=sign*17;
       box(x-1.7,-5,z*.24-1.8,x+1.7,10,z*.24+1.8,steel,turbine);
-      box(x-1.73,9.3,z*.24-1.83,x+1.73,9.7,z*.24+1.83,steel,team[i]);
-      box(x-.2,0,z*.24-1.86,x+.2,9.3,z*.24+1.86,team[i]);
+      box(x-1.73,9.14,z*.24-1.83,x+1.73,9.92,z*.24+1.83,steel,spans[i]);
+      box(x-.12,0,z*.24-1.86,x+.12,9.14,z*.24+1.86,team[i],rail,team[i]);
     }
-    // Illuminated gantries outboard of both lanes.
-    for(const sign of [-1,1]){
-      const x=17*sign,d=sign*3.3;
-      const z0=z*.24;
-      for(const edge of [0,.54]) {
-        const mat=edge?team[i]:steel;
-        const y=13.3-edge;
-        for(const side of [-1,1]) {
-          const panelZ=z0+side*(1.45+edge*.05);
-          const point=(x,y)=>[x,y,panelZ];
-          const depth=edge?.18:.72;
-          plane(point(x,9.5),point(x+d,y),point(x+d,y+depth),point(x,9.5+depth),mat);
-          plane(point(x+d,y),point(x+d*3,y),point(x+d*3,y+depth),point(x+d,y+depth),mat);
-          plane(point(x+d*3,y),point(x+d*4,8),point(x+d*4,8+depth),point(x+d*3,y+depth),mat);
+    // Give the crossing its full service housing. One textured face
+    // carries the recessed lighting, cables and bracing on either side.
+    for(const side of [-1,1]){
+      gantry(side,dir,(x,y,z,w,h,normal,angle)=>{
+        const c=Math.cos(angle),s=Math.sin(angle);
+        const point=(u,v,d=0)=>[x+normal*(u*c-v*s),y+u*s+v*c,z-d*normal];
+        const l=-w/2,r=w/2;
+        plane(point(l,h/2),point(r,h/2),point(r,-h/2),point(l,-h/2),spans[i],p=>(p.z-z)*normal>0);
+        for(const edge of [-h/2,h/2]){
+          plane(point(l,edge),point(r,edge),point(r,edge,1.47),point(l,edge,1.47),rail);
         }
-      }
+        plane(point(l,h/2,1.47),point(r,h/2,1.47),point(r,-h/2,1.47),point(l,-h/2,1.47),rail,
+          p=>(p.z-z)*normal< -1.47);
+      });
+      const tip=side*9.48,v=dir*13;
+      box(tip-.36,13.62,v-2.1,tip+.36,15.72,v+2.1,plate,rail,rail);
+      box(tip-.37,14.61,v-2.11,tip+.37,14.73,v+2.11,steel,team[i]);
     }
     const p=pads[i];
     for(const y of [0,9]){

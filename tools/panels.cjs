@@ -7,7 +7,10 @@ const {chromium}=require('playwright'), fs=require('node:fs');
     const page=await browser.newPage();
     await page.route('**/maker',r=>r.fulfill({contentType:'text/html',body:'<body></body>'}));
     await page.goto((process.env.ORIGIN||'http://127.0.0.1:4178')+'/maker');
-    await page.exposeFunction('saveTile',(name,src)=>fs.writeFileSync('public/art/baked/'+name+'.webp',Buffer.from(src.split(',')[1],'base64')));
+    const selection=process.env.TILES?.split(',');
+    await page.exposeFunction('saveTile',(name,src)=>{
+      if(!selection||selection.includes(name))fs.writeFileSync('public/art/baked/'+name+'.webp',Buffer.from(src.split(',')[1],'base64'));
+    });
     await page.evaluate(async()=>{
       const face=new FontFace('Stencil','url(/fonts/BarlowCondensed-Black.woff2)');
       document.fonts.add(await face.load());
@@ -189,6 +192,151 @@ const {chromium}=require('playwright'), fs=require('node:fs');
         if(i%3===0)rect(-24,258,48,17,'#798189');
       }
       await save('dais');
+
+      // Suspended deck. A paired service race and four diagonal outriggers
+      // converge on the thruster socket. The center is covered by the 3D hub.
+      init(768);
+      c.drawImage(grate,0,0,1024,1024);
+      rect(0,0,1024,1024,'#04111bcc');
+      c.save();c.translate(512,512);
+      for(let s=0;s<4;s++){
+        c.rotate(Math.PI/2);
+        plate(-499,-503,998,97,'#414c5d',14);
+        slots(-334,-483,668,54,4);
+        for(const x of [-417,417]){
+          plate(x-58,-505,116,122,'#687281',11);
+          screw(x-26,-472,11);screw(x+26,-428,11);
+        }
+        plate(-259,-409,518,154,'#141d24',33);
+        slots(-148,-365,296,103,8);
+        for(const x of [-219,174])warning(x,-372,45,29);
+        c.save();c.rotate(Math.PI/4);
+        plate(-79,-646,158,390,'#283642',16);
+        plate(-54,-627,108,350,'#1f2630',12);
+        rect(-38,-574,29,294,'#a16132');
+        rect(-34,-570,7,290,'#f7cb8b');
+        for(let i=0;i<4;i++){
+          plate(-67,-565+i*78,135,20,'#6c7e84',3);
+          screw(40,-557+i*78,6);
+        }
+        c.restore();
+      }
+      c.restore();
+      disc(512,512,322,'#080e12');disc(512,512,301,'#495961');
+      disc(512,512,269,'#071e31');
+      c.save();c.translate(512,512);
+      for(let i=0;i<32;i++){
+        c.rotate(Math.PI/16);
+        rect(-19,226,38,67,i%4?'#273441':'#ad683e');
+        screw(0,278,7);
+      }
+      c.restore();grain(.82);
+      c.save();c.translate(512,512);
+      for(let i=0;i<4;i++){
+        c.rotate(Math.PI/2);
+        bulbs(-207,-408,414,13,'#39b8ff');
+        for(const x of [-361,278])bulbs(x,-326,83,12,'#ff8920');
+      }
+      c.restore();
+      await save('dynamo');
+
+      // Buttress covers. Paint sits below the retaining straps and dirt.
+      for(let side=0;side<2;side++){
+        init(1024,384);
+        c.scale(1,1024/384);
+        const paint=side?'#166b98':'#832924',accent=side?'#26cbff':'#ff462d';
+        const body=grad(0,0,0,380,['#7b8f95','#343e48','#050714','#141e27','#060714']);
+        rect(0,0,1024,384,body);
+        for(let i=0;i<4;i++){
+          const x=7+i*254;
+          plate(x,14,246,46,'#62707d',9);
+          plate(x,113,247,104,paint,19);
+          slots(x+31,132,184,53,5);
+          for(const j of [17,225]){screw(x+j,161,5);screw(x+j,33,6);}
+        }
+        for(const y of [234,269,303]){
+          const copper=['#1e1410','#cb6834','#ffa357','#733622','#160d11'];
+          rect(0,y,1024,31,grad(0,y,0,31,y===269?copper:['#131d28','#768798','#3d4e5e','#080e1d']));
+        }
+        for(let i=0;i<6;i++){
+          c.save();c.translate(i*168+19,220);
+          c.transform(1,0,i%2?-1.16:1.16,1,0,0);
+          plate(i%2?-45:0,-4,45,117,'#536978',7);
+          c.restore();
+        }
+        plate(7,342,1010,32,'#3f525f',6);
+        for(const x of [6,484,966]){
+          plate(x,6,50,370,'#536273',9);
+          rect(x+9,118,32,118,'#0d141c');
+          screw(x+26,37,10);screw(x+26,340,10);
+          for(let j=0;j<4;j++)rect(x+14,123+26*j,22,13,'#e98b34');
+        }
+        c.scale(1,384/1024);grain(.95);c.scale(1,1024/384);
+        for(const x of [59,539]){
+          bulbs(x,72,424,34,accent);
+          for(let j=0;j<3;j++)rect(x+31+54*j,351,27,6,'#b6e6fa');
+        }
+        await save('gantry'+side);
+      }
+
+      // Cooled cargo shell with corner skids, captive latches and wire trays.
+      init(896,576);
+      rect(0,0,1024,1024,'#101925');
+      for(const x of [55,840])conduit(x,102,true);
+      plate(86,32,852,925,'#51606a',92);
+      plate(145,92,734,780,'#222b36',68);
+      c.drawImage(grate,180,163,676,625);
+      rect(180,163,676,625,'#020b1aae');
+      plate(242,258,540,469,'#39424a',71);
+      plate(262,280,500,426,'#72402b',68);
+      slots(361,326,298,115,6);
+      for(const x of [86,815]){
+        plate(x,8,123,995,'#414c5c',22);
+        rect(x+34,85,48,799,'#121624');
+        for(let j=0;j<4;j++){
+          const y=85+251*j;
+          plate(x+12,y,103,99,'#827968',11);screw(x+61,y+42,17);
+        }
+      }
+      text(512,601,'R  /  07',167,'#eee2c3');
+      text(512,666,'THERMAL TRANSFER',47,'#dfcfb9');
+      for(const x of [237,746])for(const y of [254,689]){
+        plate(x-22,y-18,85,83,'#383f48',8);
+        screw(x+21,y+19,14);
+      }
+      for(const y of [59,789]){
+        plate(207,y,608,112,'#1f2633',18);
+        warning(228,y+22,561,62);
+      }
+      plate(18,914,988,87,'#303943',13);
+      slots(237,927,550,55,3);
+      grain(.93);
+      rect(0,0,1024,1024,grad(0,0,0,1024,['#ffb06c30','#14060d0f','#03071698']));
+      for(const x of [142,870])bulbs(x,438,21,116,'#ff913a');
+      await save('cargo');
+
+      // Twin condensers behind worn bars, used along the cold service aisles.
+      init(768);
+      rect(0,0,1024,1024,'#131b27');
+      for(const x of [21,81,142,777,832,898,957])conduit(x,42,x===142||x===898);
+      for(const y of [53,440,851])for(const x of [-3,762]){
+        plate(x,y,261,88,'#526170',12);
+        screw(x+31,y+43,11);screw(x+201,y+43,11);
+      }
+      plate(204,4,556,1010,'#546172',36);
+      plate(218,26,523,979,'#172531',42);
+      for(const y of [290,732]){
+        fan(485,y,203);
+        for(const x of [238,672])for(const v of [-166,151])screw(x+24,y+v,9);
+      }
+      for(const x of [312,435,559,682])rect(x-6,46,15,919,'#657e8b6b');
+      plate(228,477,511,81,'#3f4c56',9);
+      warning(264,500,136,29);
+      text(551,539,'HX  •  24',65,'#ccd0bd');
+      grain();
+      for(const y of [46,956])bulbs(315,y,326,14,'#75dbff');
+      for(const x of [237,716])for(const y of [200,646])bulbs(x,y,11,147,'#ff8a4e');
+      await save('exchanger');
     });
   }finally{await browser.close()}
 })().catch(err=>{console.error(err);process.exitCode=1});

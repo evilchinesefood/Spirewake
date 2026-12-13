@@ -1,3 +1,4 @@
+import {gantry} from './gantry.js';
 // Static service architecture. Keep solid silhouettes outside the playable
 // volumes and batch the colored trim separately from textured cladding.
 import * as T from 'three';
@@ -10,9 +11,9 @@ export function refinery(parent) {
   parent.add(g);
   const panels=new Map();
   // One instanced draw per kind of panel, including their normal and ARM maps.
-  function panel(id,x,y,z,w,h,yaw=0,pitch=0){
+  function panel(id,x,y,z,w,h,yaw=0,pitch=0,roll=0){
     if(!panels.has(id))panels.set(id,[]);
-    const matrix=new T.Matrix4().makeRotationFromEuler(new T.Euler(pitch,yaw,0,'YXZ'));
+    const matrix=new T.Matrix4().makeRotationFromEuler(new T.Euler(pitch,yaw,roll,'YXZ'));
     matrix.scale(new T.Vector3(w,h,1)).setPosition(x,y,z);
     panels.get(id).push(matrix);
   }
@@ -26,6 +27,7 @@ export function refinery(parent) {
       panel('rail',x+s*(w/2+skin),y1-.405,z,d,.45,s*Math.PI/2);
       if(!pillar){
         if(s<0)continue;
+        panel('dynamo',x,y0-.014,z,w-.06,d-.06,0,Math.PI/2);
         for(let k=0;k<3;k++) {
           const y=y1-.67-.117*k;
           cyl(g,x,y,z,1.64-.16*k,1.68-.16*k,.062,iron,28);
@@ -33,7 +35,7 @@ export function refinery(parent) {
         continue;
       }
       panel('lift',x,(y1-.5)/2,z+s*(d/2-.045),w-.25,y1-.5,turn);
-      panel('turbine',x+s*(w/2-.056),(y1-.5)/2,z,d-.14,y1-.5,s*Math.PI/2);
+      panel('exchanger',x+s*(w/2-.056),(y1-.5)/2,z,d-.14,y1-.5,s*Math.PI/2);
       for(const t of [-1,1]) {
         const u=x+s*(w/2-.16),v=z+t*(d/2-.16);
         cyl(g,u,(y1+y0)/2-.25,v,.208,.208,y1-y0-.54,iron,16);
@@ -68,13 +70,16 @@ export function refinery(parent) {
     panel('rail',0,6.92,z(39.035),8.28,2.59,turn+Math.PI);
     panel('hatch',0,9.012,z(45),16.7,14.62,0,-Math.PI/2);
     for(const s of [-1,1]){
+      gantry(s,sign,(u,y,v,w,h,normal,angle)=>{
+        panel('gantry'+i,u,y,v,w,h,normal>0?0:Math.PI,0,angle);
+      });
       // Edge service pylons stand beyond the ridge. Pipes and conduits
       // carry accent light from the vaults up toward the suspended decks.
       for(let n=0;n<4;n++){
         const x=s*(25+7*(n%2)),v=z(4+10*n),h=11+(n*13)%17;
         box(g,x,h*.5-5,v,6.6,h+10,7.9,soot);
-        for(let a=0;a<3;a++)panel('turbine',x-s*3.31,h-3.6-a*7.3,v,7.8,7.24,-s*Math.PI/2);
-        panel('turbine',x,h-4,v-4*sign,6.51,8,turn);
+        for(let a=0;a<3;a++)panel((a+n)%2?'turbine':'exchanger',x-s*3.31,h-3.6-a*7.3,v,7.8,7.24,-s*Math.PI/2);
+        panel(n%2?'turbine':'exchanger',x,h-4,v-4*sign,6.51,8,turn);
         box(g,x,h-.9,v,6.97,.24,8.24,tc.signal,true);
         for(const dx of [-1,1]){
           cyl(g,x+s*dx*1.65,h+2.46,v,1.34,1.53,5.6,iron,24);
