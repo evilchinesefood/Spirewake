@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Match } from '../game/match.js';
 import { lineFor } from '../public/announcer.js';
-import { styleFor } from '../shared/rules.js';
+import { styleFor, RESPAWN_SECONDS } from '../shared/rules.js';
 import { bodyHeight, radius } from '../shared/movement.js';
 
 const tick = 1 / 60;
@@ -37,6 +37,30 @@ for (const map of ['spire', 'reactor']) {
     });
   }
 }
+
+test('a human and a bot both stay eliminated for exactly five seconds in every mode', () => {
+  for (const mode of ['ctf','dm','tdm']) for (const map of ['spire','reactor']) {
+    const m=room(mode,map);
+    m.leave(4);
+    const human=m.players[0], bot=m.players[4];
+    for (const p of [human,bot]) m.damage(p,null,100);
+    for (let i=0;i<5*60;i++) {
+      for (const p of [human,bot]) {
+        assert.equal(p.alive,false);
+        assert.ok(Math.abs(p.respawn-(5-i/60))<1e-7);
+      }
+      m.input(human.id,{forward:1,fire:true,jump:true});
+      m.step(tick);
+    }
+    for (const p of [human,bot]) {
+      assert.ok(p.alive);
+      assert.equal(p.respawn,0);
+      assert.equal(p.hp,100);
+      assert.equal(p.deaths,1);
+      assert.equal(p.control.fire,false);
+    }
+  }
+});
 
 test('Reactor CTF uses its own stands, return position and capture score', () => {
   const m = room('ctf', 'reactor');
@@ -87,7 +111,7 @@ for (const mode of ['dm', 'tdm']) {
       m.damage(victim, attacker, 100);
       m.damage(victim, attacker, 100);
       assert.equal(m.score[index], i);
-      if (i < m.limit) m.step(3);
+      if (i < m.limit) m.step(RESPAWN_SECONDS);
     }
     assert.equal(m.phase, 'results');
     assert.equal(m.winner, index);
@@ -147,7 +171,7 @@ for (const mode of ['dm', 'tdm']) {
     m.step(tick);
     assert.equal(ally.deaths, 1);
     assert.ok(m.score.every(x => x === 0));
-    m.step(3);
+    m.step(RESPAWN_SECONDS);
     m.damage(enemy, pilot, 100);
     assert.equal(m.score[0], 1);
     m.leave(0);
@@ -206,7 +230,7 @@ test('suit selection is cosmetic, validated at join, and survives a death', () =
   assert.deepEqual(pilot.inventory, [2]);
   assert.equal(pilot.hp, 100);
   m.damage(pilot, null, 100);
-  m.step(3);
+  m.step(RESPAWN_SECONDS);
   assert.equal(m.snapshot().players[chosen].style, 2);
   assert.equal(pilot.alive, true);
 });

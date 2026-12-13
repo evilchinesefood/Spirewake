@@ -95,7 +95,7 @@ label{display:block;color:#ddd9d4;margin:1em 0 .43em;font-size:.95em}
 #settings,#controls,#credits{width:min(100%,41em)}
 .group{color:var(--amber);margin:1.12em 0 .45em;letter-spacing:.145em;display:flex;align-items:center;gap:.7em;font-size:.9em}
 .group::before{content:"";width:1.08em;height:.85em}
-.option{display:flex;align-items:center;gap:.8em;width:100%;background:#19191bea;padding:.44em 1em;min-height:2.62em;border-bottom:1px solid #ffffff16;border-left:3px solid transparent}
+.option{display:flex;align-items:center;gap:.8em;width:100%;background:#19191bea;padding:.29em 1em;min-height:2.4em;border-bottom:1px solid #ffffff16;border-left:3px solid transparent}
 .option:is(:hover,:focus-within,.pad-focus){background:#36271d;border-left-color:var(--hot);outline:0}
 .option label{font:600 1em Barlow,sans-serif;letter-spacing:normal;text-transform:none;margin:0;color:var(--ink)}
 .option button{justify-content:space-between}
@@ -166,7 +166,12 @@ abbr{text-decoration:none}
 .board-end button{padding:.65em 1.32em;color:#181310;background:var(--amber);clip-path:var(--cut)}
 .board-end button:is(:hover,:focus-visible){background:#ffcc79}
 #respawn-panel{position:fixed;inset:0;background:linear-gradient(90deg,#110504a8,transparent);display:flex;flex-direction:column;justify-content:center;padding:var(--edge)}
-#respawn-panel h2{font-size:min(8vw,8vh)}
+#respawn-panel>div{width:max-content}
+#respawn-panel h2{font-size:min(10vw,8vh);margin-bottom:.27em}
+.respawn-track{height:clamp(4px,.55vh,9px);background:#ffffff38;transform:skew(-14deg);margin-bottom:.75em}
+#respawn-fill{height:100%;background:var(--amber);transform-origin:left;transition:transform .05s linear}
+#respawn-time{font-variant-numeric:tabular-nums}
+#hud.eliminated :is(#gear,#mobility,#loadout,#vitals,#move-event,#pickup-event,#rush){display:none}
 
 /* Helmet readouts share a scale, while the reticle remains anchored to the camera. */
 #hud{--side:2.5vw;--inset:3.6vh;pointer-events:none;user-select:none;
@@ -261,12 +266,11 @@ body[data-match=dm] .team-score.blue{--team:var(--red)}
 /* Short displays keep scrollable sheets and compact spacing. */
 h1 i{margin-left:.17em}
 #settings,#controls{font-size:.94em}
-#settings .group{margin-top:.85em}
+#settings .group{margin:.72em 0 .3em}
 #controls td,#controls th{padding-block:.6em}
 @media(max-height:760px){
   #shell{gap:.7em}
   #settings,#controls{font-size:.92em}
-  .option{min-height:2.4em;padding-block:.29em}
   .group{margin:.65em 0 .3em}
   #controls td,#controls th{padding-block:.53em}
 }

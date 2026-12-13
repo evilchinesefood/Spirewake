@@ -6,7 +6,7 @@ let enabled = true, level = .86;
 const load = path => fetch(path).then(r => r.ok ? r.arrayBuffer() : null).catch(() => null);
 const bytes = load('/sounds.mp3');
 const voiceBytes = load('/announcer.mp3');
-let bank, voices;
+let bank, voices, currentVoice;
 
 function compress(threshold,ratio,release) {
   const node = context.createDynamicsCompressor();
@@ -29,15 +29,17 @@ function setDucking(active) {
 const caption = document.getElementById('callout');
 const announcer = new Announcer(async (key, done) => {
   const buffer = await voices;
-  if (!buffer || !enabled || !calls[key]) return done();
+  if (!buffer || !enabled || document.hidden || announcer.mode === 'Off' || !calls[key]) return done();
   const [offset,duration,text] = calls[key];
   const source = context.createBufferSource();
+  currentVoice = source;
   source.buffer = buffer;
   source.connect(master);
   setDucking(true);
   caption.textContent = text;
   source.onended = () => {
     source.disconnect();
+    currentVoice = null;
     caption.textContent = '';
     if (!announcer.pending.length) setDucking(false);
     done();
@@ -45,9 +47,18 @@ const announcer = new Announcer(async (key, done) => {
   source.start(context.currentTime + .038, offset, duration);
 });
 
-export function announce(keys, reset = false) {
+export function setAnnouncer(mode) {
+  announcer.setMode(mode);
+  if (mode === 'Off') currentVoice?.stop();
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) announcer.clearPending();
+});
+
+export function announce(keys, reset = false, now) {
   if (reset) announcer.clearPending();
-  if (enabled && voices) announcer.enqueue(keys);
+  if (enabled && voices && !document.hidden) announcer.enqueue(keys, now);
 }
 
 export function setVolume(percent) {

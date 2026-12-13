@@ -40,7 +40,7 @@ Run `node tools/bot-benchmark.mjs easy`, `normal` or `hard` to compare the same 
 
 ## Arena rules
 
-Both maps support every mode. Bots fill the eight seats, then give way as people join. Matches start after a three-second countdown. The highest score wins when time runs out. Tied leaders play sudden death until one player or team pulls ahead. A fresh round begins ten seconds after the results appear.
+Both maps support every mode. Bots fill the eight seats, then give way as people join. Matches start after a three-second countdown. Eliminated players and bots respawn after five seconds. The highest score wins when time runs out. Tied leaders play sudden death until one player or team pulls ahead. A fresh round begins ten seconds after the results appear.
 
 | Mode | Format | Target | Clock | HUD and standings |
 |---|---|---|---|---|
@@ -172,13 +172,19 @@ Use `ORIGIN=http://127.0.0.1:3000` if running on port 3000. Use `BAKE=actions` t
 
 ### Foundry audio
 
-Turn on sound in the lobby before joining. The announcer calls the countdown, first blood, flag changes, lead changes, clock warnings at 60, 30 and 10 seconds, sudden death and the result. Flag and team score calls reflect your side. Solo lead changes and results follow personal scores. The server also awards personal calls.
+Choose **Settings → Sound & input → Announcer** in the lobby or during a match. Your browser remembers this setting independently of master volume.
+
+- **Key calls** is the default. It keeps the start, captures, ten-second warning, sudden death and result. The final capture gets just the result. Routine lines such as first blood, medals and taking the lead have a seven-second gap. A flag theft triggers an immediate HUD alert and sound, with a voice warning only if your flag stays stolen. Brief scrambles, drops and returns stay on the HUD.
+- **Full** also speaks the countdown, all flag and lead changes, and the 60- and 30-second warnings. Calls reflect your team or individual score.
+- **Off** silences the announcer while leaving combat, movement, pickups and other effects at your chosen volume.
+
+Personal awards follow the same rules at every setting.
 
 - A lethal Shock Rifle beam or Sniper Rifle hit through the head earns a headshot call. Damage is unchanged.
 - Chain eliminations within three seconds of each other for double through penta kill, then annihilation.
 - Earn a spree every five eliminations in a single life. The calls progress from killing spree to rampage, dominating and unstoppable.
 
-Each voice line plays to completion. The announcer prioritizes round transitions and time warnings, then medals and flag reports. Equal priorities keep their original order. Combat sounds dip about 5 dB during speech, with an additional 4 dB cut around 2.25 kHz.
+Voice lines never overlap. In **Key calls**, the announcer picks one highlight from simultaneous events and keeps at most one waiting line. **Full** prioritizes round transitions and time warnings, then medals and flag reports. The final score clears any outdated reports. Combat sounds dip about 5 dB during speech, with an additional 4 dB cut around 2.25 kHz.
 
 The game ships with both mixed banks and a cue sheet. See [the complete audio credits](CREDITS.md) for all 35 effects, 31 voice lines, license terms, original recordings, hashes and rebuild instructions. Retain attribution when sharing the game. The assembled announcer bank is licensed under CC BY-SA 4.0.
 

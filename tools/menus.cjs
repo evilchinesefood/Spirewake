@@ -12,6 +12,7 @@ async function check(page) {
   const visible=s=>page.waitForSelector(s,{state:'visible'});
   const active=()=>page.evaluate(()=>document.activeElement.id||document.activeElement.textContent.trim());
   const selection=()=>page.locator('#setup .choices [aria-pressed=true]').allTextContents();
+  const announcer=()=>page.locator('.items[aria-label="Announcer"] [aria-pressed=true]').textContent();
   const menu=s=>click('#lobby button[data-page='+s+']');
   await page.addInitScript(()=>{
     const pad={connected:true,mapping:'standard',axes:[0,0,0,0],buttons:Array.from({length:17},()=>({pressed:false,value:0}))};
@@ -79,6 +80,9 @@ async function check(page) {
   await click('.items button:text-is("Large")');
   await page.focus('#volume');await key('ArrowLeft');
   assert.equal(await page.inputValue('#volume'),'95');
+  assert.equal(await announcer(),'Key calls');
+  await key('ArrowDown');await key('ArrowLeft');
+  assert.equal(await announcer(),'Off');
   await page.focus('#sensitivity');await key('ArrowRight');
   await key('Escape');
   await page.hover('#lobby [data-page=controls]');
@@ -100,8 +104,10 @@ async function check(page) {
   await menu('settings');
   assert.equal(await page.inputValue('#sensitivity'),'105');
   assert.equal(await page.inputValue('#volume'),'95');
-  assert.deepEqual(await page.locator('.items button[aria-pressed=true]').allTextContents(),['Fast','On','On','Large','Mint','On']);
-  await click('#defaults');await key('Escape');
+  assert.deepEqual(await page.locator('.items button[aria-pressed=true]').allTextContents(),['Fast','On','On','Large','Mint','On','Off']);
+  await click('#defaults');
+  assert.equal(await announcer(),'Key calls');
+  await key('Escape');
   await page.focus('#play');
   await pad(13);await pad(0);
   await visible('#setup');
@@ -120,6 +126,10 @@ async function check(page) {
   await pad(13);await pad(0);
   await visible('#settings');await pad(15);
   assert.equal(await active(),'Fast');
+  await page.focus('#volume');await pad(13);await pad(15);
+  assert.equal(await announcer(),'Full');
+  await pad(14);
+  assert.equal(await announcer(),'Key calls');
   await pad(1);
   await pad(13);await pad(0);
   await visible('#controls');await pad(1);
@@ -171,6 +181,9 @@ async function check(page) {
   await visible('#pause');await click('#view-scores');
   await visible('#scores');await click('#board-back');
   await click('#pause [data-page=settings]');
+  await click('.items[aria-label="Announcer"] button:text-is("Off")');
+  assert.equal(await announcer(),'Off');
+  assert.equal(await page.inputValue('#volume'),'100');
   await click('.items button:text-is("Amber")');
   await key('Escape');await click('#resume');
   await visible('#hud');

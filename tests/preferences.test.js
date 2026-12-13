@@ -10,6 +10,13 @@ test('old mute and system motion preferences are respected on first run',()=>{
   assert.deepEqual(readSettings(storage(null,'off'),true),{...defaults(true),volume:0});
   assert.equal(readSettings(storage('{"volume":65}','off'),true).volume,65);
 });
+test('existing profiles get Key calls and can save a separate announcer preference',()=>{
+  for (const announcer of [undefined,'invalid','Off','Full','Key calls']) {
+    const saved=readSettings(storage(JSON.stringify({volume:55,announcer})),false);
+    assert.equal(saved.volume,55);
+    assert.equal(saved.announcer,['Off','Full'].includes(announcer)?announcer:'Key calls');
+  }
+});
 test('unavailable or corrupt browser storage keeps the game usable',()=>{
   assert.deepEqual(readSettings(undefined,false),defaults(false));
   assert.deepEqual(readSettings(storage('null'),false),defaults(false));

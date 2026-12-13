@@ -1,3 +1,6 @@
+// The room and a renderer joining mid-life need the same elimination clock.
+export const RESPAWN_SECONDS = 5;
+
 // Display metadata and scoring contracts shared by the room and match setup.
 export const rules = {
   ctf: {name: 'Capture the Flag', limit: 3, seconds: 180},

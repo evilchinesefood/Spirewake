@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Match} from '../game/match.js';
+import {RESPAWN_SECONDS} from '../shared/rules.js';
 import {botInput} from '../game/bots.js';
 import {fireWeapon, stepProjectiles} from '../game/combat.js';
 
@@ -33,7 +34,7 @@ test('the opening countdown does not spend bot protection, which renews on respa
     botInput(m, bot);
     assert.equal(bot.targetId, pilot.id);
     m.damage(pilot, null, 100);
-    m.step(3);
+    m.step(RESPAWN_SECONDS);
     assert.ok(pilot.alive);
     assert.ok(Math.abs(remaining() - duration) < 1e-6);
   }

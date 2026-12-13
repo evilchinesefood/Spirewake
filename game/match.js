@@ -1,6 +1,6 @@
 import { move, dodges } from '../shared/movement.js';
 import { arenaFor } from '../shared/arena.js';
-import { rules, styles, styleFor, difficultyFor } from '../shared/rules.js';
+import { rules, styles, styleFor, difficultyFor, RESPAWN_SECONDS } from '../shared/rules.js';
 import { fireWeapon, stepProjectiles } from './combat.js';
 import { botInput, botProfiles } from './bots.js';
 
@@ -239,7 +239,7 @@ export class Match {
     this.drop(p);
     p.alive = false;
     p.deaths++;
-    p.respawn = 3;
+    p.respawn = RESPAWN_SECONDS;
     p.control = idle(p);
     if (attacker && this.enemies(attacker, p)) {
       attacker.kills++;

@@ -2,6 +2,7 @@
 // -Z. The hips and weapon drive the chains, feet are pinned in world space.
 import {Group,Bone,Vector3 as V,Quaternion,Euler} from 'three';
 import {arenaFor} from '../../shared/arena.js';
+import {RESPAWN_SECONDS} from '../../shared/rules.js';
 import {frames,styleFor} from './suits.js';
 
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
@@ -100,7 +101,7 @@ function reset(r,p,state){
   r.shot=r.discharge=null;r.turn=0;
   r.air=r.stride=r.dash=r.pull=r.jet=0;
   r.shotTime=r.hitTime=r.bounceTime=r.jumpTime=r.landTime=10;
-  r.death=p.alive?0:Math.max(0,3-p.respawn);
+  r.death=p.alive?0:Math.max(0,RESPAWN_SECONDS-p.respawn);
   r.swapTime=1;r.polarity=r.slot%2?1:-1;
   r.contacts=[{},{}];r.sample=state.time;
 }

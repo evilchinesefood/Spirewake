@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {Match} from '../game/match.js';
+import {RESPAWN_SECONDS} from '../shared/rules.js';
 import {newRig,pose} from '../public/art/motion.js';
 import {Vector3} from 'three';
 import {frames,styleFor,suitMeshes} from '../public/art/suits.js';
@@ -108,10 +109,24 @@ for(const id of [4,5,6]){
     assert.ok(r.group.visible&&r.pose.settle>.99);
     assert.ok(r.joints.head.position.y<.52);
     for(let i=0;i<123;i++)tick();
+    assert.ok(!p.alive&&!r.group.visible);
+    for(let i=0;i<(RESPAWN_SECONDS-3)*60;i++)tick();
     assert.ok(p.alive&&r.group.visible&&r.pose.fall===0);
     assert.equal(r.weapon,2);
   });
 }
+
+test('joining during respawn uses the original death time and never replays a settled body',()=>{
+  const {match,p}=scene(4);
+  match.damage(p,null,100);
+  for(const [dt,visible] of [[1,true],[2.3,false]]){
+    match.step(dt);
+    const snapshot=match.snapshot(), r=newRig(p.id,p.team);
+    pose(r,snapshot.players[p.id],snapshot,1/60);
+    assert.equal(r.group.visible,visible);
+    assert.ok(r.pose.settle>.99);
+  }
+});
 
 test('team variants reuse topology but keep independently colored paint',()=>{
   for(let style=0;style<3;style++)for(let lod=0;lod<4;lod++){

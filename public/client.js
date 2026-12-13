@@ -1,5 +1,5 @@
 import {arenaFor} from '../shared/arena.js';
-import {rules,styles} from '../shared/rules.js';
+import {rules,styles,RESPAWN_SECONDS} from '../shared/rules.js';
 import {matchOptions,roomOptions,mapName} from './match-options.js';
 import {setupMenu} from './setup.js';
 import {openMatch,staticOnly} from './hosted-match.js';
@@ -8,7 +8,7 @@ import {createMenus} from './menus.js';
 import { Predictor } from './prediction.js';
 import { dashCooldown, runSpeed, hookTarget } from '../shared/movement.js';
 import { CallFeed } from './announcer.js';
-import { announce, setVolume, menuSound, sound, wakeSound, thrust } from './audio.js';
+import { announce, setAnnouncer, setVolume, menuSound, sound, wakeSound, thrust } from './audio.js';
 
 const predictor = new Predictor();
 const feed = new CallFeed();
@@ -481,7 +481,7 @@ function receiveState(next) {
       el.querySelector('use').setAttribute('href',capture?'#i-flag':'#i-kill');
     }
   }
-  announce(feed.read(state, self, !previous), freshRound);
+  announce(feed.read(state, self, !previous), freshRound, state.time);
   const seconds = Math.max(0, Math.ceil(state.clock - 1e-8));
   const clock = $('clock');
   const digits = state.overtime ? 'OT' : Math.floor(seconds/60) + ':' + String(seconds%60).padStart(2,'0');
@@ -615,7 +615,10 @@ function receiveState(next) {
   const protectedFromBots = self.alive && !state.countdown && shield > 1e-8 && state.players.some(p => p.bot);
   label('objective',carrying ? (ownFlag?.state === 'home' ? 'Bring the flag to your stand' : 'Recover your flag to score')
     : protectedFromBots ? 'Bot shield · ' + (Math.ceil(shield * 10 - 1e-8) / 10).toFixed(1) + 's' : '');
-  if (!self.alive) label('respawn-time','Back in ' + Math.max(1, Math.ceil(self.respawn)) + 's');
+  if (!self.alive) {
+    label('respawn-time','Back in ' + Math.max(1, Math.ceil(self.respawn - 1e-8)) + 's');
+    $('respawn-fill').style.transform='scaleX('+Math.max(0,1-self.respawn/RESPAWN_SECONDS)+')';
+  }
   showWeapon();
   updatePanels();
 }
@@ -729,6 +732,7 @@ function updatePanels() {
   document.body.toggleAttribute('data-board',board);
   $('scores').toggleAttribute('hidden',!board);
   $('hud').toggleAttribute('hidden',mode!=='playing'||board);
+  $('hud').classList.toggle('eliminated',!self?.alive);
   $('respawn-panel').toggleAttribute('hidden',mode!=='playing'||self?.alive||board);
   $('crosshair').toggleAttribute('hidden',!self?.alive);
   $('scope').toggleAttribute('hidden',!controlling()||!view.zoom);
@@ -925,6 +929,7 @@ async function setRenderer(requested) {
 
 function apply(key) {
   setVolume(settings.volume);
+  setAnnouncer(settings.announcer);
   $('frame-rate').hidden=settings.fps==='Off';
   $('feed').hidden=settings.feed==='Off';
   if ($('feed').hidden) $('feed').replaceChildren();

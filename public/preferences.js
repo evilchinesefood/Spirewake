@@ -10,13 +10,14 @@ export const controls = [
   ['feed','Kill feed',['Off','On']],
   ['Sound & input'],
   ['volume','Master volume',0,100,5],
+  ['announcer','Announcer',['Off','Key calls','Full']],
   ['sensitivity','Mouse sensitivity',25,200,5],
   ['stick','Controller sensitivity',25,200,5],
 ];
 
 export function defaults(reduced) {
   return {quality:'Auto',motion:reduced?'On':'Off',fps:'On',size:'Normal',
-    reticle:'White',feed:'On',volume:100,sensitivity:100,stick:100};
+    reticle:'White',feed:'On',volume:100,announcer:'Key calls',sensitivity:100,stick:100};
 }
 
 export function readSettings(storage,reduced) {

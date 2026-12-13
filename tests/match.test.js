@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Match } from '../game/match.js';
+import { RESPAWN_SECONDS } from '../shared/rules.js';
 import { stands, pads, perchY, groundY } from '../shared/arena.js';
 
 const tick = 1 / 30;
@@ -382,7 +383,7 @@ test('ownership is server-side, respawning clears both pickups, all timers are e
   assert.equal(pilot.weapon,3);
   assert.equal(m.players[1].weapon,1);
   for(const p of m.players.slice(0,2))m.damage(p,null,100);
-  m.step(3.1);
+  m.step(RESPAWN_SECONDS);
   for(const p of m.players.slice(0,2)) {
     assert.deepEqual(p.inventory,[2]);
     assert.equal(p.weapon,2);

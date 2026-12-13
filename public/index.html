@@ -168,7 +168,13 @@
       <div id="ammo" aria-label="Unlimited ammo"><svg viewBox="0 0 48 24"><path fill="none" stroke="currentColor" stroke-width="5" d="M24 12C14-2 4 3 4 12S14 26 24 12 44-2 44 12 34 26 24 12Z"/></svg>Ammo</div></div></div>
   </section>
   <div id="callout" role="status" aria-live="polite"></div>
-  <section id="respawn-panel" hidden aria-live="polite"><p class="kicker">Eliminated</p><h2>Respawning</h2><p id="respawn-time"></p></section>
+  <section id="respawn-panel" hidden aria-live="polite">
+    <div>
+      <p class="kicker">Eliminated</p><h2>Respawning</h2>
+      <div class="respawn-track" aria-hidden="true"><div id="respawn-fill"></div></div>
+      <p id="respawn-time"></p>
+    </div>
+  </section>
   <section id="scores" hidden aria-label="Scoreboard">
     <div class="board">
       <div id="board-clock"></div><p class="kicker" id="board-kicker">Capture the flag</p><h2 id="board-title">Scoreboard</h2>

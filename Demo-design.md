@@ -24,7 +24,7 @@ Equip all three weapons at spawn so a first-time player can try each on their fi
 
 - Take the opposing flag by touching it. Carry it to your own flag stand while your flag is home to score one capture.
 - A defeated carrier drops the flag. A teammate can pick it up, a defender can touch it to return it, and an unattended flag returns home after 15 seconds. A flag lost over the edge returns immediately.
-- Respawn at your base after three seconds. A player entering mid-round takes a bot slot and spawns at base. If the departing bot or human held a flag, apply the normal drop rule.
+- Respawn at your base after five seconds. A player entering mid-round takes a bot slot and spawns at base. If the departing bot or human held a flag, apply the normal drop rule.
 - The first team to three captures wins. Show both teams' captures and each player's captures, eliminations, and deaths for ten seconds. Then reset players, flags, and scores, keep connected players on their teams, and start a fresh match. The demo uses independent rounds.
 
 ## People and bots
