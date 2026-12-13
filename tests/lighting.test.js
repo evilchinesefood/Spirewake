@@ -44,6 +44,26 @@ test('orb light fades with distance and spares foreground cover, sky and distant
   assert.deepEqual(light.sample(orb),[0,0,0]);
 });
 
+test('nearby flashes share a pass without lighting across a silhouette or leaking to the next frame',()=>{
+  const {r,depth,pixels,update,wall}=scene();
+  const near={...orb,z:-1},warm={...near,kind:'rocket',x:.4};
+  const draw=projectiles=>{
+    wall();
+    depth.fill(r.view.f/1.2);
+    depth[center+1]=0;
+    depth[center+2]=r.view.f/5;
+    depth[center+3]=r.view.f/.5;
+    update({projectiles});
+    for(let i=1;i<4;i++)assert.equal(pixels[center+i],paint);
+    return pixels[center];
+  };
+  const blue=draw([near]),orange=draw([warm]),mixed=draw([near,warm]);
+  assert.ok((mixed&255)>(blue&255));
+  assert.ok((mixed>>16&255)>(orange>>16&255));
+  assert.equal(draw([]),paint);
+  assert.equal(draw([{...near,x:14}]),paint);
+});
+
 test('a blast leaves a cooling mark, then round changes and time rewinds clear it',()=>{
   for(const next of [{round:2,time:15},{round:1,time:3}]){
     const {light,pixels,wall,update}=scene();

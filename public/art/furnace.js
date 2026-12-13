@@ -13,7 +13,7 @@ export function lighting(scene,handScene,camera) {
   reflection.position.set(-.32,.34,-.84);
   handScene.add(reflection);
   scene.add(...practical,...transient);
-  const forward=new T.Vector3();
+  const forward=new T.Vector3(), inverse=new T.Quaternion();
   let budget=4;
   function begin(resolution){
     budget=resolution>.75?4:2;
@@ -43,12 +43,13 @@ export function lighting(scene,handScene,camera) {
   }
   function finish(){
     let best=0;
+    inverse.copy(camera.quaternion).invert();
     for(const list of [practical,transient])for(const light of list){
       if(light.userData.score>best){
         best=light.userData.score;
         reflection.color.copy(light.color);
         reflection.position.copy(light.position).sub(camera.position)
-          .applyQuaternion(camera.quaternion.clone().invert()).normalize().multiplyScalar(.62);
+          .applyQuaternion(inverse).normalize().multiplyScalar(.62);
         reflection.position.z-=.52;
       }
     }

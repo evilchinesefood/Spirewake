@@ -11,41 +11,55 @@ export const frames=[
 export {styleFor} from '../../shared/rules.js';
 
 const up=new Vector3(0,1,0);
-const memo=new Map();
+const memo=new Map(), rings=new Map();
+// Cache the superellipse samples. Every cross-section on a piece shares one profile.
+function ring(n,power){
+  const key=n+':'+power;
+  if(!rings.has(key)){
+    const values=[];
+    const factor=n===4?Math.pow(2,power*.5):1;
+    const signed=x=>Math.sign(x)*Math.abs(x)**power*factor*.5;
+    for(let k=0;k<n;k++){
+      const a=(k+.5)*Math.PI*2/n;
+      values.push(signed(Math.cos(a)),signed(Math.sin(a)));
+    }
+    rings.set(key,values);
+  }
+  return rings.get(key);
+}
 const black=0x10141c, rubber=0x20232d, steel=0x626c78, rim=0xbbc3c6, bone=0xd3c5aa;
 export function suitMeshes(style,team,lod) {
-  const key=style*8+team*4+lod;
-  if(memo.has(key))return memo.get(key);
+  const key=style*4+lod;
+  if(memo.has(key))return memo.get(key)[team];
   const big=style===0,ghost=style===1,feral=style===2;
   const frame=frames[style],w=frame.width;
-  const paint=team?0x167ac1:0xc52f23, trim=team?0x113a65:0x681c21;
-  const light=team?0x46edff:0xff6231;
+  // The team variants share their indexed topology and normals, only paint differs.
+  const paint=0xd52c23, trim=0x731923, light=0xff6231;
+  const cobalt=new Map([[paint,0x147fd2],[trim,0x103d73],[light,0x46edff]]);
   const accent=[0xed981f,bone,0xc05429][style], inlay=[0x936026,0x6b737d,0x86301e][style];
   const lens=[0xffb42e,0x50ffb9,0xff4126][style];
   const mid=lod>=1,fine=lod>=2,full=lod>=3;
   const parts=new Map();
   let joint='belt';
   const point=new Vector3(),rotation=new Quaternion(),euler=new Euler();
-  const signed=(x,k)=>Math.sign(x)*Math.abs(x)**k;
   // Each section is [height, width, depth, offset Z, offset X].
   function form(x,y,z,rows,tint,power=.55,angle=null,lit=false,sides=0){
     const id=joint+(lit?'+':'');
-    if(!parts.has(id))parts.set(id,{joint,lit,xyz:[],index:[],rgb:[]});
+    if(!parts.has(id))parts.set(id,{joint,lit,xyz:[],index:[],rgb:[[],[]]});
     const {xyz,index,rgb}=parts.get(id);
-    const n=sides||[4,6,10,20][lod],offset=xyz.length/3;
+    const n=sides||[4,6,10,18][lod],offset=xyz.length/3,profile=ring(n,power);
     if(angle&&angle.isQuaternion)rotation.copy(angle);
     else rotation.setFromEuler(euler.set(...(angle||[0,0,0])));
-    const r=tint>>16,g=(tint>>8)&255,b=tint&255;
+    const blue=cobalt.get(tint)??tint;
     for(let j=0;j<rows.length;j++){
       const [h,width,depth,dz=0,dx=0]=rows[j];
       const shade=lit?1:j===0?.57:j===rows.length-1?1.22:rows.length>3&&j===rows.length-2?1.12:1;
       for(let k=0;k<n;k++){
-        const a=(k+.5)*Math.PI*2/n;
-        const factor=n===4?Math.pow(2,power*.5):1;
-        point.set(dx+width*.5*factor*signed(Math.cos(a),power),h,dz+depth*.5*factor*signed(Math.sin(a),power));
+        point.set(dx+width*profile[k*2],h,dz+depth*profile[k*2+1]);
         if(angle)point.applyQuaternion(rotation);
         xyz.push(point.x+x,point.y+y,point.z+z);
-        rgb.push(Math.min(255,r*shade),Math.min(255,g*shade),Math.min(255,b*shade));
+        rgb[0].push(Math.min(255,(tint>>16)*shade),Math.min(255,((tint>>8)&255)*shade),Math.min(255,(tint&255)*shade));
+        rgb[1].push(Math.min(255,(blue>>16)*shade),Math.min(255,((blue>>8)&255)*shade),Math.min(255,(blue&255)*shade));
         if(j){
           const a=offset+n*(j-1)+k,b=offset+n*(j-1)+(k+1)%n;
           index.push(a,a+n,b,b,a+n,b+n);
@@ -57,16 +71,17 @@ export function suitMeshes(style,team,lod) {
   }
   function block(x,y,z,a,b,c,color,angle=null,lit=false,round=.28){
     const h=b*.5,t=Math.min(a,b,c)*.155;
-    const rows=full&&!lit?[[-h,a-t,c-t],[-h+t,a,c],[h-t,a,c],[h,a-t,c-t]]:[[-h,a,c],[h,a,c]];
-    form(x,y,z,rows,color,round,angle,lit,full?10:fine&&round>.45?8:4);
+    const bevel=full&&!lit&&t>.003;
+    const rows=bevel?[[-h,a-t,c-t],[-h+t,a,c],[h-t,a,c],[h,a-t,c-t]]:[[-h,a,c],[h,a,c]];
+    form(x,y,z,rows,color,round,angle,lit,bevel||fine&&round>.45?8:4);
   }
   function link(a,b,size,col,lit=false,depth=size,round=.78){
     const dir=new Vector3().fromArray(b).sub(new Vector3().fromArray(a)),l=dir.length();
     const q=new Quaternion().setFromUnitVectors(up,dir.normalize());
-    form((a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2,[[-l*.5,size,depth],[l*.5,size,depth]],col,round,q,lit,full?12:fine?6:4);
+    form((a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2,[[-l*.5,size,depth],[l*.5,size,depth]],col,round,q,lit,full?8:fine?6:4);
   }
   function disk(x,y,z,d,h,c,axis='y',lit=false){
-    form(x,y,z,[[-h/2,d,d],[h/2,d,d]],c,1,axis==='x'?[0,0,Math.PI/2]:axis==='z'?[Math.PI/2,0,0]:null,lit,full?20:fine?10:6);
+    form(x,y,z,[[-h/2,d,d],[h/2,d,d]],c,1,axis==='x'?[0,0,Math.PI/2]:axis==='z'?[Math.PI/2,0,0]:null,lit,full?(d>.08?16:10):fine?8:6);
   }
   function hose(path,d,c){
     for(let i=1;i<path.length;i++)link(path[i-1],path[i],d,c);
@@ -138,13 +153,38 @@ export function suitMeshes(style,team,lod) {
         for(let n=0;n<2;n++)block(sx,.36+n*.039,-.198*(big?1.12:ghost?.8:.95),.094,.012,.018,rim,[0,0,-s*.22]);
       }
     }
+    // Helmet-height silhouettes survive even at the coarsest detail.
+    if(big){
+      // Shoulder restraint climbs from the back over the collar, with a cut-in lamp.
+      form(.257*s,.405,.068,[[0,.118,.31],[.106,.103,.284,-.039],[.186,.063,.15,-.014,-.026*s]],
+        trim,.4,null,false,fine?8:4);
+      if(mid){
+        block(.254*s,.533,-.1,.068,.033,.03,light,[.32,0,0],true);
+        block(.434*s,.301,-.195,.167,.042,.048,trim,[0,0,-.27*s]);
+        if(fine)for(let k=-1;k<=1;k++)block((.434+k*.039)*s,.3-k*.01,-.222,.022,.027,.011,steel,[0,0,-.27*s]);
+      }
+    }else if(ghost){
+      // Angled bone-white pauldrons, narrowing to hard points behind the hood.
+      form(.318*s,.348,.025,[[0,.132,.327],[.107,.148,.318,.017,.014*s],[.19,.044,.124,.098,.055*s]],
+        bone,.55,null,false,fine?8:4);
+      if(fine){
+        link([.303*s,.393,-.154],[.361*s,.481,-.076],.026,trim);
+        link([.317*s,.402,-.156],[.371*s,.476,-.083],.01,light,true);
+      }
+    }else if(mid){
+      // Broad root for the spikes above and a swept shoulder lip.
+      link([.341*s,.345,-.182],[.496*s,.374,-.105],.034,accent);
+      link([.364*s,.319,-.175],[.466*s,.342,-.126],.017,light,true);
+    }
     // Paired vector jets with vanes, heat rings and a luminous throat.
     const jetX=s*(ghost?.116:.152),jetZ=big?.301:.23;
     form(jetX,.102,jetZ,[[0,.145,.157],[.052,.208,.219],[.311,.185,.196],[big?.464:.364,.12,.143]],steel,.79);
     if(mid){
       block(jetX,.32,jetZ+.072,.176,.238,.114,paint);
       block(jetX,.32,jetZ+.13,.114,.194,.024,black);
-      block(jetX,.315,jetZ+.15,.026,.147,.012,light,null,true);
+      block(jetX,.315,jetZ+.15,.054,.156,.012,light,null,true);
+      block(jetX,.424,jetZ+.117,.142,.034,.033,accent);
+      if(fine)for(const side of sides)block(jetX+.067*side,.317,jetZ+.141,.021,.174,.027,trim);
       disk(jetX,.105,jetZ,.152,.043,light,'y',true);
       if(fine){
         for(let i=0;i<5;i++)disk(jetX,.13+i*.018,jetZ,.218,.009,i%2?rim:rubber);
@@ -162,8 +202,14 @@ export function suitMeshes(style,team,lod) {
     form(0,.396,0,[[0,.465,.365],[.077,.508,.432],[.14,.444,.382]],0x342f3a,.73);
     if(mid)for(const s of sides)link([s*.186,.501,-.127],[-s*.052,.342,-.243],.065,0x5e4a49,false,.088);
     joint='mantle';
-    form(0,0,0,[[-.67,.114,.046,.145,.113],[-.31,.27,.064,.079,.022],[.009,.336,.105]],trim,.42);
-    if(mid)block(0,-.27,.091,.039,.489,.018,bone,[-.175,0,.13]);
+    // The forked mantle hangs clear of the pack instead of passing through it.
+    for(const s of sides){
+      const length=s<0?.79:.62;
+      form(.063*s,0,0,[[-length,.028,.03,.245,.137*s],[-.48,.143,.047,.214,.054*s],
+        [-.26,.127,.063,.174,.007*s],[.022,.123,.116,.076]],s<0?trim:paint,.48);
+      if(mid)link([.086*s,-.262,.21],[.164*s,-length+.11,.254],.024,bone);
+      if(fine)link([.061*s,-.247,.206],[.099*s,-.417,.25],.012,light,true);
+    }
   }else{
     if(mid)for(const s of sides)for(let j=0;j<3;j++)
       link([0,.223+.048*j,-.289],[s*.109,.306+.048*j,-.252],.023,j===2?rim:accent);
@@ -176,7 +222,14 @@ export function suitMeshes(style,team,lod) {
     // Furnace mask with a deep rectangular brow and armored breathing hoses.
     form(0,0,-.028,[[.025,.242,.269],[.084,.337,.349],[.211,.399,.414],[.263,.377,.393],[.305,.304,.344],[.33,.216,.216]],steel,.4);
     block(0,.178,-.19,.361,.121,.123,visor);
-    block(0,.18,-.256,.302,.033,.02,lens,null,true);
+    block(0,.18,-.256,.302,.042,.02,lens,null,true);
+    if(mid){
+      block(0,.182,-.269,.188,.013,.009,0xffefac,null,true);
+      for(const s of sides){
+        link([.149*s,.169,-.251],[.207*s,.187,-.157],.029,lens,true);
+        link([.109*s,.115,-.235],[.167*s,.146,-.236],.029,steel);
+      }
+    }
     form(0,.215,-.035,[[0,.41,.472],[.04,.422,.441],[.103,.342,.371],[.13,.251,.265]],accent,.39);
     block(0,.082,-.206,.198,.137,.117,black,[.163,0,0]);
     if(mid){
@@ -188,7 +241,9 @@ export function suitMeshes(style,team,lod) {
         disk(s*.26,.152,0,.071,.021,black,'x');
         if(fine){
           hose([[s*.081,.076,-.233],[s*.123,.035,-.202],[s*.171,.021,-.097],[s*.176,.098,.015]],.04,steel);
-          for(let j=0;j<3;j++)block(.069*s,.203,-.265,.018,.009,.011,light,null,true);
+          for(let j=0;j<3;j++)block((.107+.019*j)*s,.18,-.268,.006,.04,.011,trim);
+          for(let j=0;j<4;j++)disk(.082*s,.078+j*.014,-.252,.039,.006,black);
+          link([.089*s,.309,-.184],[.14*s,.311,-.124],.016,steel);
         }
       }
       for(let j=0;j<6;j++)block((j-2.5)*.027,.084,-.265,.013,.087,.02,rim,[.163,0,0]);
@@ -199,7 +254,12 @@ export function suitMeshes(style,team,lod) {
     form(0,.016,-.089,[[0,.134,.205],[.074,.222,.266],[.206,.284,.291],[.267,.249,.224]],bone,.55);
     form(0,.09,-.163,[[0,.132,.155],[.071,.283,.203],[.15,.292,.162]],visor);
     for(const s of sides){
-      link([s*.016,.148,-.264],[s*.123,.187,-.236],.024,lens,true,.043);
+      link([s*.016,.148,-.264],[s*.123,.187,-.236],.029,lens,true,.043);
+      if(mid){
+        link([.027*s,.151,-.287],[.089*s,.175,-.27],.009,0xd0fff3,true);
+        link([.071*s,.351,-.125],[.161*s,.239,-.194],.032,trim);
+        link([.161*s,.239,-.194],[.178*s,.058,-.106],.045,bone);
+      }
       link([s*.055,.042,-.22],[s*.135,.143,-.205],.049,bone);
       if(mid){
         link([.132*s,.205,-.21],[.192*s,.306,-.077],.035,paint);
@@ -213,7 +273,8 @@ export function suitMeshes(style,team,lod) {
     if(mid){
       block(0,.073,-.232,.09,.10,.052,black,[-.18,0,0]);
       for(let j=-1;j<=1;j++)block(j*.023,.072,-.266,.008,.068,.013,steel);
-      link([0,.352,-.065],[0,.277,-.266],.038,bone);
+      form(0,.219,-.219,[[0,.048,.049],[.048,.13,.084,.011],[.125,.048,.09,.106]],bone,.38);
+      block(0,.267,-.256,.048,.025,.019,light,null,true);
       link([.142,.167,.06],[.213,.431,.17],.014,steel);
     }
   }else{
@@ -224,7 +285,13 @@ export function suitMeshes(style,team,lod) {
     for(const s of sides){
       form(.142*s,.189,.008,[[0,.093,.15],[.123,.095,.099,.043,.02*s],[.274,.016,.04,.179,.082*s]],accent,.53);
       link([.024*s,.192,-.232],[.156*s,.249,-.164],.052,paint,false,.071);
-      disk(.081*s,.168,-.224,.059,.033,lens,'z',true);
+      disk(.081*s,.168,-.224,.057,.033,lens,'z',true);
+      if(mid){
+        disk(.081*s,.168,-.213,.083,.04,steel,'z');
+        disk(.081*s,.168,-.244,.021,.007,0xffce73,'z',true);
+        link([.14*s,.287,.001],[.207*s,.419,.124],.023,trim);
+        link([.168*s,.313,.045],[.2*s,.38,.101],.012,light,true);
+      }
       if(mid){
         disk(.131*s,.182,-.206,.032,.031,lens,'z',true);
         link([s*.148,.147,-.167],[s*.081,.042,-.219],.051,steel);
@@ -235,6 +302,10 @@ export function suitMeshes(style,team,lod) {
     if(mid){
       block(0,.251,-.083,.086,.105,.293,accent,[-.315,0,0]);
       block(0,.101,-.304,.096,.036,.023,black);
+      for(const s of sides){
+        form(.081*s,.005,-.222,[[-.044,.016,.017,-.032],[.046,.049,.065],[.092,.055,.058]],rim,.53,null,false,6);
+        if(fine)link([.038*s,.041,-.286],[.053*s,.058,-.295],.011,steel);
+      }
     }
   }
   for(let i=0;i<2;i++){
@@ -283,19 +354,29 @@ export function suitMeshes(style,team,lod) {
     if(mid){
       block(0,-.039,-.152,.137*b,.128,.069,trim,[.267,0,0]);
       block(0,-.219,-.092,.139*b,.199,.069,big?accent:steel,[.174,0,s*.105]);
+      // Each suit keeps its own lower-leg profile in side and rear views.
+      if(big){
+        block(.099*s,-.185,.027,.094,.199,.211,trim,[.15,0,.082*s]);
+        block(.143*s,-.151,.041,.021,.081,.143,accent);
+      }else if(ghost){
+        link([.066*s,-.331,.015],[.093*s,-.103,.118],.054,bone);
+      }else{
+        form(.047*s,-.222,.113,[[0,.074,.085],[.121,.088,.126,.041],[.206,.022,.024,.155]],accent,.46,null,false,fine?8:4);
+      }
       disk(.092*s,0,0,.156,.073,black,'x');
       disk(.138*s,0,0,.084,.028,accent,'x');
       if(fine){
         block(0,-.049,-.194,.079,.023,.018,light,null,true);
         for(let j=0;j<3;j++)disk(0,-length+.052+j*.03,0,.198*b,.016,rubber);
         for(const d of sides)link([d*.093*b,-.301,.011],[d*.118*b,-.139,.062],.027,rim);
-        if(feral)link([0,-.146,.118],[0,-.092,.218],.056,accent);
+        link([0,-.104,.131],[0,-.224,.127],.022,light,true);
       }
     }
     joint='foot'+i;
     form(0,0,-.068,[[-.095,.203*b,.363],[-.049,.213*b,.38],[.023,.192*b,.339],[.099,.152*b,.18,.067]],rubber,.41);
     if(mid){
-      block(0,-.018,-.176,.211*b,.092,.169,steel,[-.15,0,0]);
+      form(0,0,-.172,[[-.054,.201*b,.162],[-.009,.213*b,.18],[.047,.173*b,.127,.026]],ghost?bone:steel,.34);
+      if(fine)for(const d of sides)block(.049*d*b,-.002,-.257,.068*b,.026,.02,trim,[.208,0,0]);
       block(0,-.078,-.064,.216*b,.04,.4,black);
       block(0,.036,.092,.158,.096,.059,trim);
       if(fine)for(let j=0;j<3;j++)block(0,.049,-.142+j*.039,.172,.024,.013,inlay);
@@ -327,15 +408,17 @@ export function suitMeshes(style,team,lod) {
   }
   const result=finish(parts);
   memo.set(key,result);
-  return result;
+  return result[team];
 }
 
 function finish(parts){
-  return [...parts.values()].map(({joint,lit,xyz,index,rgb})=>{
+  const teams=[[],[]];
+  for(const {joint,lit,xyz,index,rgb} of parts.values()){
     const geometry=new BufferGeometry();
     geometry.setAttribute('position',new Float32BufferAttribute(xyz,3));
     geometry.setIndex(index);
     geometry.computeVertexNormals();
-    return {joint,lit,geometry,colors:new Uint8Array(rgb)};
-  });
+    for(let team=0;team<2;team++)teams[team].push({joint,lit,geometry,colors:new Uint8Array(rgb[team])});
+  }
+  return teams;
 }

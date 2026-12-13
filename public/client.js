@@ -13,6 +13,11 @@ import { announce, setVolume, menuSound, sound, wakeSound, thrust } from './audi
 const predictor = new Predictor();
 const feed = new CallFeed();
 const $ = (id) => document.getElementById(id);
+// Snapshots arrive at 20 Hz. Keep unchanged HUD labels and their layout intact.
+function label(id,value){
+  const el=$(id), text=String(value);
+  if(el.textContent!==text)el.textContent=text;
+}
 const canvas = $('world');
 const weaponNames = ['', 'Sniper rifle', 'Shock rifle', 'Rocket launcher'];
 const teamNames = ['Red', 'Blue'];
@@ -395,7 +400,7 @@ document.addEventListener('mousemove', event => {
 });
 function updateScope() {
   view.zoom = Boolean(controlling() && view.weapon === 1 && (buttons.alt || analog.alt));
-  $('scope').hidden = !view.zoom;
+  $('scope').toggleAttribute('hidden',!view.zoom);
 }
 
 function trigger(device,key,pressed) {
@@ -482,9 +487,9 @@ function receiveState(next) {
   const digits = state.overtime ? 'OT' : Math.floor(seconds/60) + ':' + String(seconds%60).padStart(2,'0');
   if (clock.textContent !== digits) clock.textContent = digits;
   clock.classList.toggle('urgent', seconds <= 30);
-  $('count').textContent = state.countdown ? Math.ceil(state.countdown) : '';
+  label('count',state.countdown ? Math.ceil(state.countdown) : '');
   if (freshRound) $('feed').replaceChildren();
-  $('pause-timer').textContent=digits;
+  label('pause-timer',digits);
   const spawned = freshRound || (!oldSelf?.alive && self.alive);
   predictor.sync(self, performance.now(), spawned || !self.alive);
   if (spawned) {
@@ -578,33 +583,39 @@ function receiveState(next) {
   }
   if(solo){
     const rival=Math.max(...state.score.filter((_,i)=>i!==id));
-    const rank=standing(self.kills);
-    $('red-score').textContent=self.kills;
-    $('blue-score').textContent=rival;
-    $('red-flag').textContent='Rank '+rank;
-    $('blue-flag').textContent='Best';
+    label('red-score',self.kills);
+    label('blue-score',rival);
+    label('red-flag','Rank '+standing(self.kills));
+    label('blue-flag','Best');
   }else{
-    $('red-score').textContent=state.score[0];
-    $('blue-score').textContent=state.score[1];
+    label('red-score',state.score[0]);
+    label('blue-score',state.score[1]);
     if(capture)for(const flag of state.flags)
-      $(flag.team?'blue-flag':'red-flag').textContent={home:'Home',dropped:'Dropped',carried:'Taken'}[flag.state];
-    else $('red-flag').textContent=$('blue-flag').textContent='Frags';
+      label(flag.team?'blue-flag':'red-flag',{home:'Home',dropped:'Dropped',carried:'Taken'}[flag.state]);
+    else if(freshRound){
+      label('red-flag','Frags');
+      label('blue-flag','Frags');
+    }
   }
-  $('allegiance').textContent=solo?styles[self.style]:teamNames[self.team]+' team';
-  $('vitals').className=solo?'solo':self.team?'blue':'red';
-  const hp = Math.max(0, Math.ceil(self.hp));
-  $('hp').textContent = hp;
-  $('vitals').classList.toggle('critical',hp<=30);
-  const track = document.querySelector('.health-track');
-  track.setAttribute('aria-valuenow', hp);
-  track.firstElementChild.style.width = Math.min(100, hp) + '%';
+  if(freshRound){
+    label('allegiance',solo?styles[self.style]:teamNames[self.team]+' team');
+    $('vitals').className=solo?'solo':self.team?'blue':'red';
+  }
+  if(freshRound || self.hp!==oldSelf?.hp){
+    const hp = Math.max(0, Math.ceil(self.hp));
+    label('hp',hp);
+    $('vitals').classList.toggle('critical',hp<=30);
+    const track = document.querySelector('.health-track');
+    track.setAttribute('aria-valuenow', hp);
+    track.firstElementChild.style.width = Math.min(100, hp) + '%';
+  }
   const carrying = state.flags.some(flag => flag.carrier === id);
   const ownFlag = state.flags.find(flag => flag.team === self.team);
   const shield = self.botGraceUntil - state.time;
   const protectedFromBots = self.alive && !state.countdown && shield > 1e-8 && state.players.some(p => p.bot);
-  $('objective').textContent = carrying ? (ownFlag?.state === 'home' ? 'Bring the flag to your stand' : 'Recover your flag to score')
-    : protectedFromBots ? 'Bot shield · ' + (Math.ceil(shield * 10 - 1e-8) / 10).toFixed(1) + 's' : '';
-  if (!self.alive) $('respawn-time').textContent = 'Back in ' + Math.max(1, Math.ceil(self.respawn)) + 's';
+  label('objective',carrying ? (ownFlag?.state === 'home' ? 'Bring the flag to your stand' : 'Recover your flag to score')
+    : protectedFromBots ? 'Bot shield · ' + (Math.ceil(shield * 10 - 1e-8) / 10).toFixed(1) + 's' : '');
+  if (!self.alive) label('respawn-time','Back in ' + Math.max(1, Math.ceil(self.respawn)) + 's');
   showWeapon();
   updatePanels();
 }
@@ -716,11 +727,11 @@ function updatePanels() {
   const board=results || boardOpen || (mode==='playing'&&(tabHeld||analog.board));
   const opened=board && $('scores').hidden;
   document.body.toggleAttribute('data-board',board);
-  $('scores').hidden=!board;
-  $('hud').hidden=mode!=='playing'||board;
-  $('respawn-panel').hidden=mode!=='playing'||self?.alive||board;
-  $('crosshair').hidden=!self?.alive;
-  $('scope').hidden=!controlling()||!view.zoom;
+  $('scores').toggleAttribute('hidden',!board);
+  $('hud').toggleAttribute('hidden',mode!=='playing'||board);
+  $('respawn-panel').toggleAttribute('hidden',mode!=='playing'||self?.alive||board);
+  $('crosshair').toggleAttribute('hidden',!self?.alive);
+  $('scope').toggleAttribute('hidden',!controlling()||!view.zoom);
   if(board) {
     updateBoard(results);
     if((opened||mode!==oldMode||document.activeElement===document.body)&&!$('board-back').hidden) $('board-back').focus({preventScroll:true});
@@ -816,8 +827,8 @@ function draw(now) {
     $('hook').classList.toggle('ready',ready);
     $('hook').classList.toggle('target',ready && Boolean(hookTarget(body,view.yaw,view.pitch,arena)));
     $('fuel').style.transform='scaleX('+body.fuel+')';
-    $('move-event').hidden=now>=moveUntil;
-    $('pickup-event').hidden=now>=pickupUntil;
+    $('move-event').toggleAttribute('hidden',now>=moveUntil);
+    $('pickup-event').toggleAttribute('hidden',now>=pickupUntil);
     const speed = Math.hypot(view.body.vx, view.body.vz);
     const velocity = String(Math.round(speed));
     if ($('velocity').textContent !== velocity) $('velocity').textContent = velocity;
@@ -828,7 +839,7 @@ function draw(now) {
     const status = body.hook?'Grapple':body.jet?'Jetpack':now < dashUntil ? 'Dashing' : !self.grounded ? (self.airJump ? 'Airborne' : 'Double jump') : 'Dash';
     if ($('dash-state').textContent !== status) $('dash-state').textContent = status;
     $('rush').style.opacity = view.reduceMotion ? 0 : Math.max(0, (dashUntil - now) / 245);
-    $('hit-marker').hidden = now >= hitUntil;
+    $('hit-marker').toggleAttribute('hidden',now >= hitUntil);
     $('crosshair').classList.toggle('fired', view.firing);
   }
   if (state && world && loadedMap===state.map) {

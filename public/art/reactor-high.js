@@ -4,6 +4,7 @@
 import * as T from 'three';
 import {mesh,box,strut,cyl,shell,batch,seeded,teamColors} from './mesh.js';
 import {structure,casing,cable,iron,edge,copper,soot} from './foundry.js';
+import {compactArchitecture} from './arena.js';
 import {furnaceEffects} from './reactor-high-fx.js';
 
 const pi=Math.PI,accent=0x48dcff,white=0xc8f8ff,coal=0x1e2733;
@@ -416,6 +417,7 @@ export function reactorHigh(scene,arena){
   services(group,arena,fx,inside.add);
   const light=reactor(group,scene,fx,inside.add);
   batch(outer,structure,.24);batch(group,structure,.22);
+  compactArchitecture(outer);compactArchitecture(group);
   outside.finish(outer);inside.finish(group);
   flooring(group,arena);
   // Keep the roof out of the static sun map so the chamber receives the

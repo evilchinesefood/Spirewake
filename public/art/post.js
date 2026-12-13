@@ -46,7 +46,34 @@ function pilotShadows(renderer) {
   return {render,matrix,depth:map.depthTexture};
 }
 
-export function postProcess(renderer) {
+// A 4x4 box uses four bilinear taps. Extract highlights on this small
+// target, then interpolate the soft light instead of copying sharp offsets
+// from the full-size scene (particularly visible on rails and visor strips).
+function bloomBuffer(frame,pixel){
+  const target=new T.WebGLRenderTarget(1,1,{depthBuffer:false});
+  const scene=new T.Scene();
+  scene.add(new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
+    depthWrite:false,depthTest:false,uniforms:{frame,pixel},
+    vertexShader:`varying vec2 v;
+      void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}`,
+    fragmentShader:`varying vec2 v;
+      uniform sampler2D frame;uniform vec2 pixel;
+      vec3 highlight(vec2 uv){
+        vec3 c=texture2D(frame,uv).rgb;
+        float peak=max(max(c.r,c.g),c.b);
+        // Fit bright additive effects into an ordinary eight-bit target.
+        return c*(smoothstep(.32,1.,peak)/max(3.,peak));
+      }
+      void main(){
+        vec2 d=pixel*vec2(1.,-1.);
+        vec3 sum=highlight(v+pixel)+highlight(v-pixel)+highlight(v+d)+highlight(v-d);
+        gl_FragColor=vec4(sum*.25,1.);
+      }`
+  })));
+  return {scene,target};
+}
+
+export function postProcess(renderer,industrial=false) {
   const buffer=new T.WebGLRenderTarget(1,1,{type:renderer.extensions.has('EXT_color_buffer_float')?T.HalfFloatType:T.UnsignedByteType});
   buffer.depthTexture=new T.DepthTexture(1,1);
   const shadows=pilotShadows(renderer);
@@ -59,7 +86,10 @@ export function postProcess(renderer) {
     sunMap:{value:shadows.depth}, sunMatrix:{value:shadows.matrix},
     details:{value:true}, movingShadow:{value:false}
   };
+  const bloom=bloomBuffer(uniforms.frame,uniforms.pixel);
+  uniforms.glare={value:bloom.target.texture};
   const material=new T.ShaderMaterial({
+    defines:{REACTOR:industrial?1:0},
     depthWrite:false,depthTest:false,uniforms,
     vertexShader:`varying vec2 v;varying vec3 ray;
       uniform mat4 eye; uniform vec2 viewRay;
@@ -67,15 +97,23 @@ export function postProcess(renderer) {
         v=uv;ray=mat3(eye)*vec3(position.xy*viewRay,-1.);
         gl_Position=vec4(position.xy,0.,1.);
       }`,
-    fragmentShader:`uniform sampler2D frame,depthMap,sunMap;
+    fragmentShader:`uniform sampler2D frame,depthMap,sunMap,glare;
       uniform vec2 pixel,clip,viewRay;
       uniform mat4 sunMatrix,eye;
       uniform bool details,movingShadow;
       varying vec2 v;
       varying vec3 ray;
-      vec3 hot(vec2 p) {
-        vec3 x=texture2D(frame,p).rgb;
-        return min(x,vec3(2.5))*smoothstep(.58,1.11,max(max(x.r,x.g),x.b));
+      const vec3 luma=vec3(.2126,.7152,.0722);
+      // Suppress stair steps along diagonal contrast edges while keeping
+      // ordinary panel detail and straight edges sharp.
+      vec3 resolveEdges(vec3 c){
+        vec2 d=vec2(pixel.x,0.);
+        vec2 e=vec2(0.,pixel.y);
+        vec3 x=texture2D(frame,v+d).rgb+texture2D(frame,v-d).rgb;
+        vec3 y=texture2D(frame,v+e).rgb+texture2D(frame,v-e).rgb;
+        vec2 delta=vec2(dot(x-2.*c,luma),dot(y-2.*c,luma));
+        float weight=smoothstep(.062,.34,min(abs(delta.x),abs(delta.y)));
+        return mix(c,(x+y)*.25,.31*weight);
       }
       float distanceAt(vec2 p) {
         return clip.x*clip.y/(clip.y+(clip.x-clip.y)*texture2D(depthMap,p).r);
@@ -102,6 +140,7 @@ export function postProcess(renderer) {
       }
       void main(){
         vec3 color=texture2D(frame,v).rgb;
+        if(details)color=resolveEdges(color);
         float z=distanceAt(v);
         // The first .1 m is reserved for the separately lit hand model.
         if(z>.1&&z<115.) {
@@ -115,6 +154,14 @@ export function postProcess(renderer) {
             color*=1.-.109*ao;
           }
           if(movingShadow)color*=1.-.58*shade(pos);
+          #if REACTOR == 1
+          // Heat bouncing onto the floor fades with height and distance
+          // from the actual square bath. Keep the upper catwalks cool.
+          float edge=max(p.x,p.z)-5.6;
+          float apron=(1.-smoothstep(0.,4.8,edge))*(1.-smoothstep(.02,1.35,p.y));
+          color+=vec3(.112,.024,.004)*apron*apron;
+          color+=vec3(.018,.028,.053)*smoothstep(10.,56.,z);
+          #else
           // Local light leaking from vault ribs and the entrance.
           if(p.z>32.&&p.z<53.&&p.x<9.&&pos.y<8.3) {
             float bay=clamp(round((p.z-45.)/4.35),-1.,1.);
@@ -127,20 +174,17 @@ export function postProcess(renderer) {
           }
           float haze=smoothstep(7.,64.,z)*(.5+.5*(1.-smoothstep(0.,16.,pos.y)));
           color+=mix(vec3(.023,.052,.104),tint*.075,smoothstep(29.,52.,p.z))*haze;
+          #endif
         }
-        vec3 halo=vec3(0.);
-        for(int n=1;n<=3;n++){
-          if(n==3&&!details)break;
-          vec2 d=pixel*float(n*n)*vec2(1.82,1.38);
-          halo+=hot(v+d)+hot(v-d)+hot(v+vec2(d.x,-d.y))+hot(v+vec2(-d.x,d.y));
-        }
-        color+=.029*halo;
-        // Horizontal light streaks at the very brightest filament cores only.
+        vec3 halo=texture2D(glare,v).rgb;
         if(details){
-          vec2 d=vec2(12.*pixel.x,0.);
-          color+=.021*(hot(v+d)+hot(v-d)+.46*(hot(v+2.3*d)+hot(v-2.3*d)));
+          vec2 a=pixel*vec2(3.93,2.85);
+          vec2 b=a*vec2(1.,-1.);
+          halo=.36*halo+.16*(texture2D(glare,v+a).rgb+texture2D(glare,v-a).rgb+
+                              texture2D(glare,v+b).rgb+texture2D(glare,v-b).rgb);
         }
-        float lum=dot(color,vec3(.2126,.7152,.0722));
+        color+=halo*(details?1.08:.63);
+        float lum=dot(color,luma);
         color=mix(vec3(lum),color,1.078);
         color*=mix(vec3(.85,.965,1.1),vec3(1.105,1.02,.922),smoothstep(.03,.39,lum));
         color=max(color-.002,0.);
@@ -158,6 +202,7 @@ export function postProcess(renderer) {
       if(uniforms.movingShadow.value)shadows.render(eye,soldiers);
       renderer.getDrawingBufferSize(size);
       buffer.setSize(size.x,size.y);
+      bloom.target.setSize(Math.ceil(size.x/4),Math.ceil(size.y/4));
       uniforms.pixel.value.set(1/size.x,1/size.y);
       uniforms.clip.value.set(eye.near,eye.far);
       uniforms.eye.value.copy(eye.matrixWorld);
@@ -166,6 +211,8 @@ export function postProcess(renderer) {
       renderer.setRenderTarget(buffer);
     },
     end(){
+      renderer.setRenderTarget(bloom.target);
+      renderer.render(bloom.scene,camera);
       renderer.setRenderTarget(null);
       renderer.render(scene,camera);
     }

@@ -1,3 +1,4 @@
+import {laneLight} from './lane-light.js';
 import {terrainStrips,baseWalls,platforms,supplies,pads} from '../../shared/arena.js';
 import {texture} from './raster.js';
 
@@ -119,7 +120,10 @@ function deckMap(images) {
     }
     ctx.restore();
   }
-  return texture(canvas);
+  laneLight(ctx,false);
+  const deck=texture(canvas,true);
+  deck.density=scale;
+  return deck;
 }
 
 export function course(images){
@@ -136,7 +140,31 @@ export function course(images){
   }
   const deck=deckMap(images),panel=filtered(images.lift),plate=filtered(images.hatch),rail=filtered(images.rail);
   const emblems=[filtered(images.cinder),filtered(images.cobalt)], turbine=filtered(images.turbine);
-  const dais=texture(images.dais);
+  // Recessed underside with a light well and diagonal supports. The fixture
+  // replaces a single flat shadow face below every floating platform.
+  const fixture=new OffscreenCanvas(384,384),g=fixture.getContext('2d');
+  g.drawImage(images.hatch,0,0,384,384);
+  g.fillStyle='#040b1bbe';g.fillRect(0,0,384,384);
+  const wash=g.createRadialGradient(192,192,52,192,192,244);
+  wash.addColorStop(0,'#44eaff89');wash.addColorStop(1,'#024b8300');
+  g.fillStyle=wash;g.fillRect(0,0,384,384);
+  g.translate(192,192);
+  for(let side=0;side<4;side++){
+    g.rotate(Math.PI/2);
+    g.drawImage(images.rail,-192,-191,384,30);
+    g.fillStyle='#081122';g.fillRect(-143,-157,286,18);
+    g.fillStyle='#58dffa';g.fillRect(-83,-155,166,4);
+    for(let j=-7;j<=7;j++){
+      g.fillStyle='#cfe7ee82';g.fillRect(14*j,-139,9,3);
+    }
+    g.save();g.rotate(Math.PI/4);
+    g.fillStyle='#070e1c';g.fillRect(-14,-235,28,144);
+    g.fillStyle='#637680';g.fillRect(-10,-232,4,140);
+    g.fillStyle='#ffa655';g.fillRect(6,-193,3,84);
+    g.restore();
+  }
+  const underside=texture(fixture,true);
+  const dais=texture(images.dais,true);
   function plane(a,b,c,d,mat,visible){
     const w=mat.width||1,h=mat.height||1;
     geometry.push({points:[[...a,0,0],[...b,w,0],[...c,w,h],[...d,0,h]],mat,visible});
@@ -145,7 +173,7 @@ export function course(images){
     const a=[x0,y1,z0],b=[x1,y1,z0],c=[x1,y1,z1],d=[x0,y1,z1];
     const e=[x0,y0,z0],f=[x1,y0,z0],g=[x1,y0,z1],h=[x0,y0,z1];
     plane(a,b,c,d,top,p=>p.y>y1);
-    plane(e,f,g,h,y0>8?plate:shadow,p=>p.y<y0);
+    plane(e,f,g,h,y0>2 && x1-x0>2 && z1-z0>2 ? underside : y0>8?plate:shadow,p=>p.y<y0);
     plane(b,a,e,f,front,p=>p.z<z0);
     plane(d,c,g,h,front,p=>p.z>z1);
     plane(a,d,h,e,side,p=>p.x<x0);

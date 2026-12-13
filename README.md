@@ -91,7 +91,9 @@ Follow the lit edges around the central gap. Shift dashes in the direction of yo
 
 Right-click with the shock rifle to send out an orb, then fire a beam through it for an area blast. The rocket launcher's alternate shot spreads three smaller rockets across a lane and takes longer to recover. Blasts push pilots, including the shooter. An elimination restores 25 HP to a living attacker, up to 100 HP.
 
-Reduce motion limits camera roll, dash effects, recoil and menu transitions.
+Each shot moves the first-person model while the reticle stays on the aim point. The Shock Rifle beam snaps back quickly and the orb rolls to the side. The Rocket Launcher braces for a heavier salvo, and the Sniper Rifle slides back before settling. Charge lights show recovery. Firing during a weapon change interrupts the draw animation as soon as the server confirms the shot.
+
+**Reduce motion** limits camera roll, dash effects, recoil and menu transitions. Firing still produces a subdued flash.
 
 ## Play with another desktop on the same network
 
@@ -143,8 +145,8 @@ Twin Spire and The Reactor support both graphics paths. See the [graphics credit
 
 Change Graphics during a match without disconnecting. Auto and High use hardware WebGL 2 when available. Both reduce internal resolution and can fall back to Fast to target 60 FPS. Browsers with missing or software WebGL start on Fast. Use `?quality=fast` to lock Fast. For stills and diagnostics, `?quality=native` bypasses the performance fallback and adaptive scaling in High. It can be extremely slow without hardware acceleration.
 
-- **High** combines a static shadow map for the arena with a local map for moving characters. Stage lights, pickup glows, tracers and blasts reflect on metal. The final pass adds contact shading, distance haze and restrained bloom. Fast movement and distant fights use fewer particles and light sources when the frame rate falls.
-- **Fast** projects articulated shadows onto the deck and uses the depth buffer to light surfaces and place scorch marks. The renderer reuses the opaque arena layer while the camera is stationary. Armor, lights and particles still update each frame. The weapon layers and HUD retain their own resolution as the arena scales.
+- **High** combines a static shadow map for the arena with a local map for moving characters. Stage lights, pickup glows, tracers and blasts reflect on metal. The final pass adds contact shading, distance haze, edge smoothing and bloom filtered at quarter resolution. Distant opponents switch to simpler carried equipment while their armor remains independently detailed. Fast movement and distant fights use fewer particles and light sources when the frame rate falls.
+- **Fast** projects articulated shadows onto the deck and uses the depth buffer to light surfaces and place scorch marks. The renderer reuses the opaque arena, haze and sky while the camera is stationary, including during sustained fire. The deck texture is filtered by distance so fine floor grilles shimmer less while moving. Armor, lights and particles still update each frame. The weapon layers and HUD retain their own resolution as the arena scales.
 - Both modes use short bright flashes, longer dim trails and fading burn marks. Double jumps, dashes, jetpacks, wall bounces, grapples, hits, eliminations and respawns have distinct cues. Starting a new round clears old effects.
 
 To run a repeatable live benchmark, start the server, install Playwright with `npm install --no-save --package-lock=false playwright`, then run `node tools/benchmark.cjs`. Set `CHROMIUM` to your Chromium executable if it differs from `/usr/bin/chromium`. Use `WIDTH` for viewport width, `ORIGIN` for the match URL and `REPORT` for an optional JSON report. The tool drives real movement and fire inputs in an uncapped browser with seven bots. It reports complete one-second intervals and frame times after a warm-up.

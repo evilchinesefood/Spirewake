@@ -1,3 +1,4 @@
+import {indexBatch} from './index-batch.js';
 import {banner} from './banner.js';
 import {armor,cast,cable,capsule,hub,hoop,soot,iron,edge,copper} from './foundry.js';
 import * as T from 'three';
@@ -23,7 +24,7 @@ const accents=[0,0xffbc52,cyan,0xff5825];
 
 // Recessed hardware, cable loops and an offset spine keep the three profiles
 // identifiable in the corner of the screen as well as on a pickup cradle.
-function equipment(g,slot,w,hot) {
+function equipment(g,slot,w,hot,slide) {
   const enamel=slot===1?0xb4aa89:slot===2?0x1d5566:0xa73116;
   const ink=0xe4d5ae;
   for(const s of [-1,1]){
@@ -54,21 +55,21 @@ function equipment(g,slot,w,hot) {
   if(slot===2){
     // Split magnetic yoke with two braided coolant rails and inspection ports.
     for(const s of [-1,1]){
-      cast(g,s*.116,.068,-.49,.082,.074,.371,enamel);
-      cast(g,s*.116,.1,-.517,.066,.018,.273,graphite);
+      cast(slide,s*.116,.068,-.49,.082,.074,.371,enamel);
+      cast(slide,s*.116,.1,-.517,.066,.018,.273,graphite);
       for(let i=0;i<8;i++){
         const z=-.418-i*.027;
-        cast(g,s*.117,.111,z,.045,.006,.012,i<6?hot:0xeefaff,.15,true).rotation.y=-.37*s;
-        cast(g,s*.163,.021,z,.011,.088,.017,iron).rotation.x=.32;
+        cast(slide,s*.117,.111,z,.045,.006,.012,i<6?hot:0xeefaff,.15,true).rotation.y=-.37*s;
+        cast(slide,s*.163,.021,z,.011,.088,.017,iron).rotation.x=.32;
       }
       for(const z of [-.675,-.347]){
-        cast(g,s*.114,.048,z,.102,.171,.038,metal);
-        cyl(g,s*.113,.138,z,.013,.013,.018,soot,10);
+        cast(slide,s*.114,.048,z,.102,.171,.038,metal);
+        cyl(slide,s*.113,.138,z,.013,.013,.018,soot,10);
       }
-      cable(g,[[s*.083,.097,-.23],[s*.097,.158,-.333],[s*.078,.142,-.57],[s*.08,.089,-.72]],.017,soot);
-      cable(g,[[s*.083,.11,-.23],[s*.097,.174,-.333],[s*.078,.158,-.57],[s*.08,.103,-.72]],.005,hot,true);
+      cable(slide,[[s*.083,.097,-.23],[s*.097,.158,-.333],[s*.078,.142,-.57],[s*.08,.089,-.72]],.017,soot);
+      cable(slide,[[s*.083,.11,-.23],[s*.097,.174,-.333],[s*.078,.158,-.57],[s*.08,.103,-.72]],.005,hot,true);
     }
-    for(let j=0;j<6;j++)hoop(g,0,.024,-.325-j*.057,.082,.011,j%2?brass:edge);
+    for(let j=0;j<6;j++)hoop(slide,0,.024,-.325-j*.057,.082,.011,j%2?brass:edge);
     cast(g,0,.102,-.017,.166,.092,.395,soot);
     cast(g,0,.148,-.02,.14,.026,.368,iron);
     cast(g,0,.168,.013,.11,.018,.238,soot);
@@ -80,33 +81,33 @@ function equipment(g,slot,w,hot) {
   } else if(slot===1){
     // Smoked, recessed optic with reticle, scalloped collars and hood.
     for(const [z,r,paint] of [[.122,.098,soot],[.133,.096,iron],[.14,.085,soot],[.143,.076,brass],[-.27,.097,brass]])
-      hoop(g,0,.175,z,r,.008,paint);
-    tube(g,0,.175,.138,.073,.073,.005,0x042136,true,48);
-    hoop(g,0,.175,.144,.047,.0019,0x27b9c9,true);
+      hoop(slide,0,.175,z,r,.008,paint);
+    tube(slide,0,.175,.138,.073,.073,.005,0x042136,true,48);
+    hoop(slide,0,.175,.144,.047,.0019,0x27b9c9,true);
     for(let j=0;j<4;j++){
       const a=j*Math.PI/2;
-      box(g,.043*Math.cos(a),.175+.043*Math.sin(a),.145,.038,.002,.002,0xffba55,true).rotation.z=a;
+      box(slide,.043*Math.cos(a),.175+.043*Math.sin(a),.145,.038,.002,.002,0xffba55,true).rotation.z=a;
     }
-    capsule(g,-.028,.21,.144,.015,.004,.002,0x91fbff).rotation.z=.4;
+    capsule(slide,-.028,.21,.144,.015,.004,.002,0x91fbff).rotation.z=.4;
     for(let j=0;j<32;j++){
       const a=j*Math.PI/16;
-      cast(g,.096*Math.sin(a),.175+.096*Math.cos(a),.078,.008,.009,.085,j%4?iron:brass).rotation.z=-a;
+      cast(slide,.096*Math.sin(a),.175+.096*Math.cos(a),.078,.008,.009,.085,j%4?iron:brass).rotation.z=-a;
     }
     for(const x of [-.071,.071]){
-      hub(g,x,.175,-.115,.046,iron);
-      hub(g,x*1.2,.175,-.115,.041,soot);
-      hub(g,x*1.32,.175,-.115,.026,edge);
-      hub(g,x*1.38,.175,-.115,.019,brass);
+      hub(slide,x,.175,-.115,.046,iron);
+      hub(slide,x*1.2,.175,-.115,.041,soot);
+      hub(slide,x*1.32,.175,-.115,.026,edge);
+      hub(slide,x*1.38,.175,-.115,.019,brass);
     }
-    for(let j=0;j<6;j++)cyl(g,0,.264+j*.005,-.145,.047,.047,.004,j%2?brass:soot,32);
+    for(let j=0;j<6;j++)cyl(slide,0,.264+j*.005,-.145,.047,.047,.004,j%2?brass:soot,32);
     for(const s of [-1,1])cable(g,[[s*.087,.09,-.23],[s*.12,.115,-.33],[s*.095,.077,-.51],[s*.038,.032,-.62]],.013,enamel);
   } else {
     for(let j=0;j<16;j++) {
       const a=j*Math.PI/8;
       const x=Math.sin(a),y=Math.cos(a);
-      cast(g,x*.19,.046+y*.19,-.276,.069,.035,.298,j%2?soot:enamel).rotation.z=-a;
-      cast(g,x*.208,.046+y*.208,-.242,.021,.007,.122,j%2?iron:hot,.1,j%2===0).rotation.z=-a;
-      for(const z of [-.49,-.055])cast(g,x*.195,.046+y*.195,z,.056,.032,.061,iron).rotation.z=-a;
+      cast(slide,x*.19,.046+y*.19,-.276,.069,.035,.298,j%2?soot:enamel).rotation.z=-a;
+      cast(slide,x*.208,.046+y*.208,-.242,.021,.007,.122,j%2?iron:hot,.1,j%2===0).rotation.z=-a;
+      for(const z of [-.49,-.055])cast(slide,x*.195,.046+y*.195,z,.056,.032,.061,iron).rotation.z=-a;
     }
     for(const z of [-.613,-.437,-.102,-.006])hoop(g,0,.046,z,z<-.5?.164:.191,.012,edge);
     for(const s of [-1,1]){
@@ -143,7 +144,7 @@ export function medkit(){
 }
 
 function buildGun(slot) {
-  const g=new T.Group(), accent=accents[slot];
+  const g=new T.Group(), slide=new T.Group(), accent=accents[slot];
   const wide=slot===3?.146:.107;
   // Ribbed undercarriage, rear cap, chamfered side armor and countersunk bolts.
   plate(g,0,-.03,-.04,wide*1.86,.17,.54,recess);
@@ -182,15 +183,15 @@ function buildGun(slot) {
     tube(g,0,.01,-1,.069,.069,.022,brass);
     tube(g,0,.01,-1.033,.053,.053,.018,recess);
     for(const z of [-.28,-.04])plate(g,0,.105,z,.096,.123,.062,graphite);
-    tube(g,0,.175,-.127,.067,.062,.43,graphite);
-    tube(g,0,.175,-.33,.094,.073,.129,metal);
-    tube(g,0,.175,.063,.064,.091,.099,metal);
-    tube(g,0,.175,.103,.097,.097,.033,rubber);
-    tube(g,0,.175,.121,.079,.079,.009,0x11607b);
-    tube(g,0,.175,.126,.069,.069,.006,0x062440,true);
-    tube(g,-.023,.202,.13,.013,.013,.004,cyan,true);
-    for(let j=0;j<12;j++)tube(g,0,.175,-.22+j*.014,.071,.071,.007,j%4===0?brass:recess);
-    cyl(g,0,.255,-.145,.041,.037,.056,graphite,12);
+    tube(slide,0,.175,-.127,.067,.062,.43,graphite);
+    tube(slide,0,.175,-.33,.094,.073,.129,metal);
+    tube(slide,0,.175,.063,.064,.091,.099,metal);
+    tube(slide,0,.175,.103,.097,.097,.033,rubber);
+    tube(slide,0,.175,.121,.079,.079,.009,0x11607b);
+    tube(slide,0,.175,.126,.069,.069,.006,0x062440,true);
+    tube(slide,-.023,.202,.13,.013,.013,.004,cyan,true);
+    for(let j=0;j<12;j++)tube(slide,0,.175,-.22+j*.014,.071,.071,.007,j%4===0?brass:recess);
+    cyl(slide,0,.255,-.145,.041,.037,.056,graphite,12);
   } else if(slot===2) {
     tube(g,0,.023,-.488,.051,.069,.61,cyan,true);
     for(let i=0;i<7;i++){
@@ -254,13 +255,73 @@ function buildGun(slot) {
       tube(g,Math.sin(a)*r*.78,y+Math.cos(a)*r*.78,z-.012,r*.095,r*.095,.02,soot);
     }
   }
-  equipment(g,slot,wide,accent);
-  return assemble(g);
+  equipment(g,slot,wide,accent,slide);
+
+  // The assembler flattens triangles in insertion order per finish. Put
+  // moving parts last so the hand rig can draw two ranges of the same
+  // buffers. Pickups and character models still use one draw per finish.
+  const counts=[0,0];
+  for(const part of slide.children){
+    const geo=part.geometry;
+    counts[part.material.isMeshBasicMaterial?1:0]+=geo.index?.count??geo.attributes.position.count;
+  }
+  g.add(...slide.children);
+  assemble(g);
+  for(const part of g.children){
+    part.userData.travel=counts[part.material.isMeshBasicMaterial?1:0];
+    indexBatch(part.geometry);
+  }
+  return g;
 }
 
 export function weapon(slot) {
   if(!gunCache.has(slot))gunCache.set(slot,buildGun(slot));
   return gunCache.get(slot).clone();
+}
+
+// Only first-person pieces need separate transforms. Pickups and distant
+// pilots keep the original two-call batch, without any animated materials.
+export function heldWeapon(slot){
+  const slide=new T.Group();
+  const model=weapon(slot);
+  for(const part of model.children){
+    const {geometry,material}=part;
+    const moving=part.userData.travel;
+    const fixed=geometry.index.count-moving;
+    // Share the actual attributes and GPU uploads; draw ranges are local.
+    function range(start,count){
+      const view=new T.BufferGeometry();
+      for(const [key,attribute] of Object.entries(geometry.attributes))view.setAttribute(key,attribute);
+      view.setIndex(geometry.index);
+      view.setDrawRange(start,count);
+      return view;
+    }
+    part.geometry=range(0,fixed);
+    if(material.isMeshBasicMaterial)part.material=material.clone();
+    slide.add(new T.Mesh(range(fixed,moving),material.isMeshBasicMaterial?material.clone():material));
+  }
+  model.add(slide);
+  const light=slide.children.find(o=>o.material.isMeshBasicMaterial);
+  const meter=model.children.find(o=>o.material?.isMeshBasicMaterial);
+  model.cycle=pose=>{
+    const stroke=pose.slide;
+    if(slot===1){
+      slide.position.z=.082*stroke;
+      slide.rotation.z=-.073*stroke;
+      slide.position.x=-.013*stroke;
+    }else if(slot===2){
+      slide.position.z=.064*stroke;
+      slide.position.y=.027*stroke;
+    }else{
+      const angle=stroke*Math.PI*.25;
+      slide.rotation.z=angle;
+      // Rotate around the raised center of the outer housing.
+      slide.position.set(.046*Math.sin(angle),.046*(1-Math.cos(angle)),.038*stroke);
+    }
+    if(meter)meter.material.color.setScalar(.12+.88*pose.charge);
+    if(light)light.material.color.setScalar(.18+.82*pose.charge+1.8*pose.flash);
+  };
+  return model;
 }
 
 export function hands() {

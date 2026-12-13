@@ -11,14 +11,16 @@ function part(view,m,mesh,tint){
   if(projected.length<verts.length*2)projected=new Float32Array(verts.length*2);
   const a=projected;
   const dx=m[12]-eye.x,dy=m[13]-eye.y,dz=m[14]-eye.z;
+  // Fold the camera rotation into the bone transform once per mesh.
+  const ex=m[0]*c-m[2]*s,ey=m[4]*c-m[6]*s,ez=m[8]*c-m[10]*s,eo=dx*c-dz*s;
+  const hx=-m[0]*s-m[2]*c,hy=-m[4]*s-m[6]*c,hz=-m[8]*s-m[10]*c,ho=-dx*s-dz*c;
+  const vx=hx*sp-m[1]*cp,vy=hy*sp-m[5]*cp,vz=hz*sp-m[9]*cp,vo=ho*sp-dy*cp;
+  const zx=hx*cp+m[1]*sp,zy=hy*cp+m[5]*sp,zz=hz*cp+m[9]*sp,zo=ho*cp+dy*sp;
   for(let i=0,j=0;i<verts.length;i+=3,j+=6){
     const x=verts[i],y=verts[i+1],z=verts[i+2];
-    const wx=m[0]*x+m[4]*y+m[8]*z+dx;
-    const wy=m[1]*x+m[5]*y+m[9]*z+dy;
-    const wz=m[2]*x+m[6]*y+m[10]*z+dz;
-    const d=-wx*s-wz*c,k=f/(d*cp+wy*sp);
-    a[j]=cx+(wx*c-wz*s)*k;
-    a[j+1]=cy+(d*sp-wy*cp)*k;
+    const k=f/(zx*x+zy*y+zz*z+zo);
+    a[j]=cx+(ex*x+ey*y+ez*z+eo)*k;
+    a[j+1]=cy+(vx*x+vy*y+vz*z+vo)*k;
     a[j+2]=k;
     let light=1,shine=0,bounce=0;
     if(!lit){
@@ -26,7 +28,7 @@ function part(view,m,mesh,tint){
       const nx=m[0]*u+m[4]*v+m[8]*w;
       const ny=m[1]*u+m[5]*v+m[9]*w;
       const nz=m[2]*u+m[6]*v+m[10]*w;
-      const face=(nx*s+nz*c)*cp-ny*sp;
+      const face=-(zx*u+zy*v+zz*w);
       const rim=1-Math.min(1,Math.abs(face));
       const key=Math.max(0,ny*.74-nx*.58-nz*.33);
       const half=Math.max(0,Math.min(1,(key+face)*.585));

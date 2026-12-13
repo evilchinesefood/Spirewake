@@ -11,7 +11,15 @@ const damp=(k,dt)=>1-Math.exp(-k*dt);
 const wrap=x=>Math.atan2(Math.sin(x),Math.cos(x));
 const tau=2*Math.PI;
 const ease=(x,a,b)=>curve((x-a)/(b-a));
-const shotTypes=new Set(['sniper','beam','orb','rocket','salvo']);
+// The hands take the initial impulse, the shoulder follows and the arms
+// settle below the original aim. Times are independent of render cadence.
+const shotProfiles={
+  beam:   {travel:.102,decay:16,lift:1.3, twist:.36},
+  orb:    {travel:.145,decay:12,lift:1.56,twist:-.56},
+  sniper: {travel:.161,decay:10,lift:.48, twist:.18},
+  rocket: {travel:.197,decay:9, lift:1.39,twist:-.42},
+  salvo:  {travel:.226,decay:8, lift:1.56,twist:-.62},
+};
 const down=new V(0,-1,0),axis=new V(),plane=new V(),goal=new V(),bend=new V(),tip=new V();
 const q=new Quaternion(),euler=new Euler();
 const offset=new V();
@@ -52,6 +60,7 @@ function reset(r,p,state){
   r.alive=p.alive;r.wasGround=p.grounded;r.weapon=p.weapon;
   r.lastHit=r.lastShot=-1;r.pending=null;r.double=false;r.lead=1;r.jump=p.jumpAt;r.wall=p.wallReady;
   r.deathV=0;r.impact=r.force=0;r.hookAim=null;
+  r.shot=null;r.turn=0;
   r.air=r.stride=r.dash=r.pull=r.jet=0;
   r.shotTime=r.hitTime=r.bounceTime=r.jumpTime=r.landTime=10;
   r.death=p.alive?0:Math.max(0,3-p.respawn);
@@ -72,8 +81,8 @@ function events(r,p,state,dt){
   if(p.weapon!==r.weapon&&p.weapon!==r.pending){r.swapTime=0;r.pending=p.weapon;}
   if(r.swapTime>=.075&&r.pending){r.weapon=r.pending;r.pending=null;}
   for(const e of state.effects){
-    if(e.owner===p.id&&e.id>r.lastShot&&shotTypes.has(e.kind)){
-      r.lastShot=e.id;r.shotTime=0;r.shotKind=e.kind;
+    if(e.owner===p.id&&e.id>r.lastShot&&Object.hasOwn(shotProfiles,e.kind)){
+      r.lastShot=e.id;r.shotTime=0;r.shotKind=e.kind;r.shot=shotProfiles[e.kind];
       r.weapon=p.weapon;r.pending=null;r.swapTime=1;
     }
     if(e.kind==='impact'&&e.victim===p.id&&e.id>r.lastHit){
@@ -98,7 +107,9 @@ function follow(r,p,state,dt){
     pos.lerp(goal,damp(37,dt));
     r.speed.lerp(goal.set(p.vx,p.vy,p.vz),damp(16,dt));
     r.phase=(r.phase+Math.hypot(pos.x-x,pos.z-z)/mix(2.18,4.54,clamp(r.speed.length()/14)))%1;
-    r.yaw+=wrap(p.yaw-r.yaw)*damp(23,dt);
+    const turn=wrap(p.yaw-r.yaw);
+    r.turn=mix(r.turn,clamp(turn,-.85,.85),damp(10,dt));
+    r.yaw+=turn*damp(23,dt);
     r.pitch=mix(r.pitch,clamp(p.pitch,-1,1),damp(20,dt));
   }else{
     r.deathV=(r.deathV??0)-dt*24;
@@ -213,32 +224,41 @@ export function pose(r,p,state,delta){
   const flip=r.double?Math.sin(Math.PI*clamp(r.jumpTime/.55)):0;
   const fall=ease(death,0,.39),settle=ease(death,.28,.86);
   const heavy=r.weapon===3,scope=r.weapon===1;
-  const recoil=scope?.148:heavy?(r.shotKind==='salvo'?.218:.18):.095;
-  const kick=(1-Math.exp(-r.shotTime*110))*Math.exp(-r.shotTime*(r.weapon===2?15:9))*recoil;
+  let kick=0,shoulder=0,recovery=0,twist=0,lift=0;
+  if(r.shot&&r.shotTime<.85){
+    const shot=r.shot,t=r.shotTime*shot.decay;
+    const weight=shot.travel*(1-fall)/r.frame.width;
+    // Only the hands bounce back. Let the mass of the torso absorb the rest.
+    kick=(1-Math.exp(-r.shotTime*105))*Math.exp(-t)*weight;
+    shoulder=weight*t*Math.exp(1-t);
+    recovery=weight*.21*Math.sin(Math.PI*clamp((t-.95)/2.4));
+    twist=shot.twist*(kick+.24*shoulder-recovery);
+    lift=shot.lift*(kick-recovery);
+  }
   const hit=(r.force||0)*Math.sin(Math.PI*clamp(r.hitTime/.31))*Math.exp(-r.hitTime*3);
   const swap=Math.sin(Math.PI*clamp(r.swapTime/.17));
   const sink=ease(death,2.12,2.96);
   // Collapse to the knees, then roll onto the pack before the next spawn.
   const walkHeight=r.frame.hip-run*(.149+.047*Math.cos(phase*tau*2-.86))-.139*land-.181*dash;
-  hip.position.set(.035*run*footfall,mix(walkHeight,.244,fall)-.075*settle-.95*sink,.041*fall);
-  hip.rotation.set(.18*settle,.134*run*footfall-.241*tx*run,-.055*run*footfall);
-  place(chest,hip.position,hip.quaternion,0,.088+.009*breath,.005);
+  hip.position.set(.035*run*footfall,mix(walkHeight,.244,fall)-.075*settle-.95*sink,.041*fall+.14*shoulder);
+  hip.rotation.set(.18*settle,.134*run*footfall-.241*tx*run-r.turn*.3,-.055*run*footfall);
+  place(chest,hip.position,hip.quaternion,0,.088+.009*breath-.108*shoulder,.005+.097*shoulder);
   const lean=-.072+tz*stride*.195-.15*land-.214*flip+.21*pull-contour(r)*dash;
   const roll=-.158*tx*stride-.306*tx*dash-.47*r.polarity*bounce+(r.side||1)*hit*.32;
-  const bendBack=mix(lean+r.pitch*.36+hit*.276+kick*.58,-.402,fall)+1.784*settle;
-  chest.quaternion.setFromEuler(euler.set(bendBack,-.073*footfall*run+.236*flip+.155*hit,
+  const bendBack=mix(lean+r.pitch*.36+hit*.276+shoulder*.5,-.402,fall)+1.784*settle;
+  chest.quaternion.setFromEuler(euler.set(bendBack,-.073*footfall*run+.236*flip+.155*hit+.27*shoulder-.076*r.turn,
     mix(roll+.013*breath,.18*r.polarity,settle),'YXZ'));
   place(j.head,chest.position,chest.quaternion,0,r.frame.neck-.087,-.037);
-  rotate(j.head,-lean*.62+r.pitch*.49+.022*breath+.11*hit-.15*settle,
-    .064*Math.sin(clock*1.42+slot)*(1-stride)-.16*flip,-roll*.56);
+  rotate(j.head,-lean*.62+r.pitch*.49+.022*breath+.11*hit-.15*settle-.31*shoulder,
+    .064*Math.sin(clock*1.42+slot)*(1-stride)-.16*flip+.245*r.turn,-roll*.56);
   place(j.mantle,chest.position,chest.quaternion,0,.441,.212);
-  rotate(j.mantle,-.046-.42*stride-.09*Math.sin(clock*6)*stride,0,-.214*tx*stride);
+  rotate(j.mantle,-.046-.42*stride-.09*Math.sin(clock*6)*stride-.21*jet-.17*dash,-r.turn*.39,-.214*tx*stride+r.turn*.3);
   const brace=(scope?.057:heavy?.101:0)*(1-swap)*(1-fall);
   if(scope)rotate(j.head,.054*(1-swap),0,-brace*2);
   place(gun,chest.position,chest.quaternion,.128+.04*tx*stride+(heavy?brace*.45:-brace*.47),
-    .238+brace+breath*.012+kick*(scope?.13:.47)-.095*swap-.097*dash-.022*run,-.393+kick+.046*swap);
-  rotate(gun,-.028+.625*r.pitch+kick*(scope?.54:heavy?1.64:1.24)-.54*swap-.42*pull-.57*dash-.37*fall+.097*run*footfall,
-    .16+.045*footfall*run+.22*dash,-.09-.23*swap-.103*run*tx-.65*settle);
+    .238+brace+breath*.012+kick*(scope?.13:.47)-.095*swap-.097*dash-.022*run,-.393+kick-recovery+.046*swap);
+  rotate(gun,-.028+.625*r.pitch+lift-.54*swap-.42*pull-.57*dash-.37*fall+.097*run*footfall,
+    .16+.045*footfall*run+.22*dash+twist*.25,-.09-.23*swap-.103*run*tx-.65*settle+twist);
   if(fall)gun.position.lerp(goal.set(.471,.17-.95*sink,.35),fall);
   for(let i=0;i<2;i++){
     const sign=i*2-1;
@@ -246,7 +266,7 @@ export function pose(r,p,state,delta){
     arm(r,i,sign,p.hook,fall,settle);
   }
   r.flash=p.alive&&r.shotTime<.086;
-  r.pose={air,jet,pull,run,dash,land,flip,bounce,hit,kick,fall,settle};
+  r.pose={air,jet,pull,run,dash,land,flip,bounce,hit,kick,shoulder,recovery,twist,fall,settle};
   r.group.updateMatrixWorld(true);
   return r;
 }

@@ -1,3 +1,5 @@
+import {viewmodel} from './art/viewmodel.js';
+import {viewport} from './art/frame-budget.js';
 import {discharges} from './art/discharges.js';
 import {barrelParticles} from './art/high-particles.js';
 import {lighting,atmosphere,shock,fire,ion} from './art/furnace.js';
@@ -10,7 +12,7 @@ import {arenaFor} from '../shared/arena.js';
 import {buildArena} from './art/arena.js';
 import {buildSpace} from './art/space.js';
 import {makePilot,animatePilot} from './art/pilots.js';
-import {createFlag, waveFlag, weapon, hands, muzzleZ} from './art/figures.js';
+import {createFlag, waveFlag, heldWeapon, hands, muzzleZ} from './art/figures.js';
 import {mesh, finish, glow, teamColors, seeded} from './art/mesh.js';
 
 const ico = new T.IcosahedronGeometry(1,0);
@@ -161,7 +163,9 @@ function projectile(q) {
 export async function createWorld(canvas,map='spire') {
   const layout=arenaFor(map),{floorY,stands}=layout;
   const industrial=map==='reactor'?await import('./art/reactor-high.js'):null;
-  const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
+  // The scene is resolved in post. MSAA on the final fullscreen triangle
+  // costs memory and bandwidth without sampling any additional scene edges.
+  const renderer=new T.WebGLRenderer({canvas,antialias:false,alpha:false,powerPreference:'high-performance'});
   renderer.outputColorSpace=T.SRGBColorSpace;
   // Bound fill cost on high-DPI screens. Scale only the 3D buffer so the HUD
   // and aim point stay at native resolution, even on integrated graphics.
@@ -178,7 +182,7 @@ export async function createWorld(canvas,map='spire') {
   const arena=chamber?.group??new T.Group();
   if(!industrial)buildArena(arena);
   else scene.fog=new T.FogExp2(0x362936,.017);
-  const post=postProcess(renderer);
+  const post=postProcess(renderer,!!industrial);
   const camera=new T.PerspectiveCamera(75,1,.08,950);
   camera.rotation.order='YXZ';
   const handScene=new T.Scene(), handCam=new T.PerspectiveCamera(57,1,.02,3);
@@ -191,7 +195,7 @@ export async function createWorld(canvas,map='spire') {
     if (o.isMesh && o.material.isMeshStandardMaterial) o.castShadow=o.receiveShadow=true;
   });
   scene.add(arena);
-  const sky=buildSpace(scene);
+  const sky=buildSpace(scene,!!industrial);
   if(industrial)sky.visible=false;
   await Promise.all(loads);
   // The same equirectangular nebula provides roughness-filtered image-based lighting.
@@ -208,7 +212,7 @@ export async function createWorld(canvas,map='spire') {
   handScene.add(held);
   held.scale.setScalar(.55);
   held.add(hands());
-  const firstWeapons=[null,weapon(1),weapon(2),weapon(3)];
+  const firstWeapons=[null,heldWeapon(1),heldWeapon(2),heldWeapon(3)];
   for(const item of firstWeapons.slice(1))held.add(item);
   const muzzle=glow(held,0xfad6aa,.77,.92);
   const origin=new T.Vector3();
@@ -217,10 +221,14 @@ export async function createWorld(canvas,map='spire') {
   const flare=glow(held,0xfffcdf,1,.96);
   flare.scale.set(.83,.039,1);
   const core=glow(held,0xffffff,.165,.96);
+  // The soft optical spill reaches over the silhouette even when the
+  // actual discharge is behind a raised shoulder or housing.
+  muzzle.material.depthTest=flare.material.depthTest=false;
   const segment=new T.Vector3();
   let roundTime=-1;
 
-  let bank=0, rush=0, recoil=0, fired=false;
+  const animate=viewmodel();
+  let bank=0, rush=0;
   const flags=stands.map((s,i)=>{
     const flag=createFlag(i);
     flag.pole.position.set(s.x,.55,s.z);
@@ -229,8 +237,9 @@ export async function createWorld(canvas,map='spire') {
   });
   const soldiers=new Map(), shots=new Map(), effects=new Map(), pickups=new Set();
   let elapsed=0, phase=0, lastW=0, lastH=0, wasPlaying=false, lastRound=null;
-  let currentGun=2, switchOffset=0, walking=0;
+  let walking=0;
 
+  const size=viewport(canvas);
   function resize(dt) {
     if (!native && dt>0 && !document.hidden) {
       frames++;
@@ -244,7 +253,7 @@ export async function createWorld(canvas,map='spire') {
         frames=sampleTime=0;
       }
     }
-    const w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight);
+    const w=size.width,h=size.height;
     if(w===lastW && h===lastH)return;
     lastW=w;lastH=h;
     const density=Math.min(window.devicePixelRatio||1,1.6,Math.sqrt(2500000/(w*h)));
@@ -258,9 +267,10 @@ export async function createWorld(canvas,map='spire') {
     handCam.projectionMatrixInverse.copy(handCam.projectionMatrix).invert();
   }
 
+  const present=new Set();
   function avatars(state,localId,dt) {
     const focal=canvas.height*.5/Math.tan(camera.fov*Math.PI/360);
-    const present=new Set();
+    present.clear();
     for(const p of state.players) {
       if(p.id===localId) continue;
       present.add(p.id);
@@ -322,12 +332,12 @@ export async function createWorld(canvas,map='spire') {
     }
   }
 
-  function emitShots(state,localId,view,drawHands){
-    for(const event of freshShots(state)){
+  function emitShots(state,localId,view,events,trigger){
+    for(const event of events){
       const player=state.players[event.owner],own=event.owner===localId;
       if(!player)continue;
       if(own){
-        if(!drawHands)continue;
+        if(event!==trigger)continue;
         tip.copy(origin);
       }else{
         const soldier=soldiers.get(event.owner);
@@ -345,18 +355,20 @@ export async function createWorld(canvas,map='spire') {
     }
   }
 
+  const flying=new Set(), reported=new Set(), delta=new T.Vector3();
   function combat(state,localId,dt) {
-    const present=new Set();
+    flying.clear();
+    reported.clear();
 
     for(const q of state.projectiles) {
-      present.add(q.id);
+      flying.add(q.id);
       let shot=shots.get(q.id);
       const dst=target.set(q.x,q.y,q.z);
       if(!shot){
         shot=projectile(q);shots.set(q.id,shot);
         shot.group.position.copy(dst);scene.add(shot.group);
       }
-      const delta=dst.clone().sub(shot.group.position);
+      delta.copy(dst).sub(shot.group.position);
       if(delta.lengthSq()>.0001) {
         const dir=delta.normalize();
         shot.trail.quaternion.setFromUnitVectors(up,dir);
@@ -379,8 +391,7 @@ export async function createWorld(canvas,map='spire') {
       shot.body.rotation.y=elapsed*3;
       shot.halo.material.opacity=.7+Math.sin(elapsed*29)*.12;
     }
-    for(const [id,shot] of shots) if(!present.has(id)){discard(shot.group);shots.delete(id);}
-    const reported=new Set();
+    for(const [id,shot] of shots) if(!flying.has(id)){discard(shot.group);shots.delete(id);}
     for(const e of state.effects) {
       if(['salvo','orb','rocket'].includes(e.kind))continue;
       reported.add(e.id);
@@ -435,7 +446,7 @@ export async function createWorld(canvas,map='spire') {
     for(const shot of shots.values())discard(shot.group);
     for(const fx of effects.values())discard(fx.group);
     shots.clear();effects.clear();pickups.clear();
-    rail.reset();burns.reset();muzzleFX.reset();recoil=0;fired=false;
+    rail.reset();burns.reset();muzzleFX.reset();
   }
 
   function preview(dt) {
@@ -458,12 +469,13 @@ export async function createWorld(canvas,map='spire') {
   }
 
   function draw(state,localId,view={},dt=1/60) {
+    const frameDt=dt;
     resize(dt);
     dt=Math.max(0,Math.min(dt,.10));
     elapsed+=dt;
     const me=state?.players.find(p=>p.id===localId);
     let drawHands=false;
-    if(!me){preview(dt);lightsFX.begin(resolution);freshShots(null);}
+    if(!me){preview(dt);lightsFX.begin(resolution);freshShots(null);animate(null,null,view,null,dt);}
     else {
       const roundChanged=lastRound!==state.round||roundTime>state.time;
       roundTime=state.time;
@@ -472,9 +484,9 @@ export async function createWorld(canvas,map='spire') {
       const eye=target.set(body.x,body.y+(me.alive?1.55:.60),body.z);
       if(!wasPlaying || roundChanged || camera.position.distanceToSquared(eye)>12)camera.position.copy(eye);
       else camera.position.lerp(eye,damp(68,dt));
-      const active=view.weapon||me.weapon||2;
-      if(active!==currentGun){switchOffset=.14;currentGun=active;}
-      switchOffset*=Math.exp(-dt*14);
+      const events=freshShots(state);
+      const pose=animate(state,me,view,events.find(e=>e.owner===localId),frameDt);
+      const {gun:active,back,roll,lift,drop,flash,heat}=pose;
       const motion=view.reduceMotion ? 0 : 1;
       const yaw=view.yaw??me.yaw;
       const speed=Math.hypot(body.vx,body.vz);
@@ -485,32 +497,29 @@ export async function createWorld(canvas,map='spire') {
       const moving=body.grounded?Math.min(1,speed/10):0;
       walking+=(moving-walking)*damp(14,dt);
       const sway=Math.sin(elapsed*12)*walking*motion;
-      recoil*=Math.exp(-dt*14);
-      if(view.firing&&!fired)recoil=active===2?.74:1;
-      fired=view.firing;
-      const kick=recoil*(view.reduceMotion?.34:1);
-      camera.rotation.set((view.pitch??me.pitch)+motion*kick*.016,yaw,
+      camera.rotation.set(view.pitch??me.pitch,yaw,
         -motion*bank*(.025+rush*.038),'YXZ');
       camera.fov=view.zoom?27:78+motion*(walking*2+rush*9);
       lastRound=state.round;
-      held.position.set(.234+sway*.009-motion*bank*.023,-.224-switchOffset+Math.abs(sway)*.008
-        -motion*(rush*.04+body.vy*.0016),-.447+kick*.067);
-      held.rotation.set(.056+kick*.131,.157,-.052+sway*.016-motion*bank*.099-kick*.071);
+      held.position.set(.234+sway*.009-motion*bank*.023+roll*.015+drop*.07,
+        -.224-drop*.38+Math.abs(sway)*.008-motion*(rush*.04+body.vy*.0016),-.447+back*.068);
+      held.rotation.set(.056+lift*.136-drop*.52,.157+roll*.034,-.052+sway*.016-motion*bank*.099+roll*.102+drop*.34);
+      firstWeapons[active].cycle(pose);
       for(let i=1;i<=3;i++)firstWeapons[i].visible=i===active;
       lightsFX.begin(resolution);
       handScene.environmentRotation.setFromQuaternion(inverse.copy(camera.quaternion).invert());
       const warm=body.z>0;
       const vault=Math.abs(body.z)>37&&body.y<8;
       const bounce=industrial?0xff8129:vault?teamColors[warm?0:1].signal:0xb8d8ff;
-      muzzle.visible=core.visible=flare.visible=fired;
-      muzzle.material.color.set(active===2?0x54dcff:active===3?0xff7834:0xffc566);
-      muzzle.material.opacity=Math.min(1,recoil*2.25);
+      muzzle.visible=core.visible=flare.visible=flash>.01;
+      muzzle.material.color.set(pose.color??0x54dcff);
+      muzzle.material.opacity=flash;
       muzzle.position.set(0,.028,muzzleZ[active]);
       core.position.copy(muzzle.position);
       flare.position.copy(muzzle.position);
       core.material.opacity=flare.material.opacity=muzzle.material.opacity;
-      fill.color.set(bounce).lerp(muzzle.material.color,Math.min(1,recoil*3.8));
-      fill.intensity=(industrial?.13:vault?.114:.033)+recoil*.72;
+      fill.color.set(bounce).lerp(muzzle.material.color,Math.min(1,heat*2.2));
+      fill.intensity=(industrial?.13:vault?.114:.033)+(flash*.56+heat*.16);
       fill.position.copy(muzzle.position);
       // Map the separate viewmodel lens back to a world ray at the same pixel.
       muzzle.getWorldPosition(origin);
@@ -519,16 +528,17 @@ export async function createWorld(canvas,map='spire') {
       origin.y*=ratio;
       if(view.zoom)origin.set(.06,-.09,-.42);
       origin.applyQuaternion(camera.quaternion).add(camera.position);
-      if(me.alive&&recoil>.015)lightsFX.offer(origin,muzzle.material.color,recoil*21,5.25);
+      if(me.alive&&flash>.015)lightsFX.offer(origin,muzzle.material.color,flash*21,5.25);
       avatars(state,localId,dt);
       objective(state,localId);
       drawHands=me.alive&&!view.zoom&&state.phase==='playing';
-      muzzleFX.begin(dt,drawHands);
-      emitShots(state,localId,view,drawHands);
+      muzzleFX.begin(frameDt,drawHands);
+      emitShots(state,localId,view,events,drawHands&&pose.trigger);
       combat(state,localId,dt);
     }
     wasPlaying=Boolean(me);
     camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
     sky.position.copy(camera.position);
     flags.forEach((f,i)=>waveFlag(f,elapsed+i));
     rail.draw(me?state:null,view,camera,me,elapsed,dt,soldiers,resolution);
@@ -548,6 +558,6 @@ export async function createWorld(canvas,map='spire') {
   return {
     draw,
     get overBudget(){return overBudget;},
-    dispose(){renderer.dispose();renderer.forceContextLoss();}
+    dispose(){size.dispose();renderer.dispose();renderer.forceContextLoss();}
   };
 }

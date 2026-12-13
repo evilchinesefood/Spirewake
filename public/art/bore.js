@@ -3,10 +3,17 @@ import {seeded} from './random.js';
 // Coordinates of the three muzzles on the baked gun art, relative to the
 // reticle in viewport heights. Follow the CSS pivot through sway and recoil.
 const tips=[null,[.111,.163],[.107,.172],[.082,.199]];
-export function muzzle(gun,sway,kick){
-  const [x,y]=tips[gun],a=-kick*1.6*Math.PI/180,c=Math.cos(a),s=Math.sin(a);
-  return {x:.46+sway+(x-.46)*c-(y-.48)*s,
-    y:.48+Math.abs(sway)+kick*.044+(x-.46)*s+(y-.48)*c};
+export function muzzle(gun,sway,kick,lift=0,roll=0,drop=0){
+  const [x,y]=tips[gun];
+  // A pull toward the shoulder grows the silhouette. Pitch follows a
+  // little later, so the muzzle traces an arc instead of a diagonal line.
+  const angle=lift*.151-kick*.028+roll*.037-drop*.31;
+  const scale=1+Math.max(0,kick)*.092;
+  const c=Math.cos(angle)*scale,s=Math.sin(angle)*scale;
+  const dx=sway+roll*.018+drop*.072;
+  const dy=Math.abs(sway)+Math.max(0,kick)*.062+drop*.405;
+  return {x:.46+dx+(x-.46)*c-(y-.48)*s,y:.48+dy+(x-.46)*s+(y-.48)*c,
+    transform:'translate3d('+dx*100+'vh,'+dy*100+'vh,0) rotate('+angle+'rad) scale('+scale+')'};
 }
 
 const styles={

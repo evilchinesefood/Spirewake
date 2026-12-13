@@ -1,3 +1,4 @@
+import {indexBatch} from './index-batch.js';
 import {plating} from './plating.js';
 import {structure} from './foundry.js';
 import {refinery} from './refinery.js';
@@ -150,7 +151,9 @@ function gantries(parent) {
     const station=new T.Group();
     frame.add(station);
     station.position.set(x,1.6,z);
-    station.scale.x=side;
+    // These struts are symmetric front to back. Rotate the opposite bank
+    // instead of mirroring it, so baked triangles keep their winding.
+    if(side<0)station.rotation.y=Math.PI;
     shell(station,0,-9,0,5.4,6,3.6,4,14,deep);
     shell(station,0,.1,0,4.5,4.8,3.9,4.35,1.4,skin);
     shell(station,0,1.5,0,4,4,3.6,4,.23,tc.signal,.15,true);
@@ -360,6 +363,59 @@ export function tower(parent, team) {
   beacon.position.set(0,36.4,sign*54.05);
 }
 
+// Every fixed lamp uses the same additive falloff texture. Pack its center,
+// size and intensity into one billboard mesh so lights sort and draw once.
+function batchLamps(parent) {
+  const lamps=parent.children.filter(o=>o.isSprite);
+  if(!lamps.length)return;
+  const position=[],tint=[],offset=[],index=[];
+  for(const lamp of lamps){
+    const i=position.length/3, {color,opacity}=lamp.material;
+    for(let j=0;j<4;j++){
+      position.push(...lamp.position);
+      tint.push(color.r*opacity,color.g*opacity,color.b*opacity);
+      offset.push((j&1)-.5,(j>>1)-.5,lamp.scale.x,lamp.scale.y);
+    }
+    index.push(i,i+1,i+2,i+1,i+3,i+2);
+  }
+  const geom=new T.BufferGeometry();
+  geom.setAttribute('position',new T.Float32BufferAttribute(position,3));
+  geom.setAttribute('tint',new T.Float32BufferAttribute(tint,3));
+  geom.setAttribute('corner',new T.Float32BufferAttribute(offset,4));
+  geom.setIndex(index);
+  const mat=new T.ShaderMaterial({
+    transparent:true,depthWrite:false,blending:T.AdditiveBlending,
+    uniforms:{halo:{value:lamps[0].material.map}},
+    vertexShader:`attribute vec4 corner;
+      attribute vec3 tint;varying vec3 c;varying vec2 v;
+      void main(){
+        vec4 p=modelViewMatrix*vec4(position,1.);
+        v=corner.xy+.5;
+        p.xy+=corner.xy*corner.zw;
+        c=tint*smoothstep(.3,2.,-p.z)*(1.-smoothstep(35.,96.,-p.z));
+        gl_Position=projectionMatrix*p;
+      }`,
+    fragmentShader:`uniform sampler2D halo;varying vec3 c;varying vec2 v;
+      void main(){gl_FragColor=vec4(c,texture2D(halo,v).a);}`
+  });
+  parent.remove(...lamps);
+  mesh(parent,geom,mat).frustumCulled=false;
+}
+
+export function compactArchitecture(group) {
+  for(let i=group.children.length-1;i>=0;i--){
+    const obj=group.children[i];
+    if(obj.isGroup){
+      compactArchitecture(obj);
+      // Original holders no longer have children after batching.
+      if(!obj.children.length)group.remove(obj);
+    } else if(obj.isMesh && !obj.geometry.index &&
+      (obj.material===structure || obj.material.isMeshBasicMaterial && obj.material.vertexColors)) {
+      indexBatch(obj.geometry);
+    }
+  }
+}
+
 export function buildArena(scene) {
   asteroid(scene);
   route(scene);
@@ -367,4 +423,6 @@ export function buildArena(scene) {
   refinery(scene);
   tower(scene,0);
   tower(scene,1);
+  batchLamps(scene);
+  compactArchitecture(scene);
 }

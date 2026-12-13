@@ -1,3 +1,5 @@
+import {frameBudget,viewport} from './art/frame-budget.js';
+import {viewmodel} from './art/viewmodel.js';
 import {discharges} from './art/discharges.js';
 import {barrelEffects,muzzle} from './art/bore.js';
 import {handLight} from './art/hand-light.js';
@@ -46,14 +48,15 @@ export async function createWorld(canvas,map='spire'){
   kit.className='view-model';
   kit.setAttribute('aria-hidden','true');
   const shadeGun=handLight(kit,images);
-  const shots=discharges(),barrel=barrelEffects();
+  const shots=discharges(),barrel=barrelEffects(),animate=viewmodel();
   const sky=names.slice(0,6).map(n=>texture(images[n]).rgba);
   const terrain=industrial?industrial.reactorCourse(images,layout):course(images);
   const environment=industrial?industrial.ambientReactor:ambient;
   const pilots=squad();
   const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
-  let r,w,h,elapsed=0,kick=0,firing=false,lastRatio=0;
-  let sampleTime=0, frames=0, renderMs=0, scale=.64, vignette;
+  let r,w,h,elapsed=0,lastRatio=0;
+  const budget=frameBudget(), size=viewport(canvas);
+  let renderMs=0, scale=budget(0,0), vignette;
   const bloom=new OffscreenCanvas(1,1);
   const blur=bloom.getContext('2d');
   const lighting=lightField(layout.floorY),effects=fastEffects();
@@ -64,35 +67,18 @@ export async function createWorld(canvas,map='spire'){
   }
   function draw(state,id,view,dt){
     const start=performance.now();
-    if(!document.hidden && dt>0 && dt<.25){
-      sampleTime+=dt;frames++;
-      if(sampleTime>=.46||sampleTime>=.18&&frames<sampleTime*75){
-        // A display capped at 60 Hz can still have headroom. Measure time
-        // spent drawing independently from the interval between callbacks.
-        const fps=frames/sampleTime, cost=renderMs/frames;
-        const down=fps<58.8||cost>8.2||fps>62&&fps<84;
-        const up=cost<5.6&&(fps>125||fps>=59.8&&fps<=61);
-        // Allow one extra step only under sustained pressure at the usual
-        // floor. The weapon, reticle, score strip and badges stay full size.
-        const floor=industrial && scale<=.5 && (scale<.48||cost>9||fps<59) ? .44 : .48;
-        const next=down?Math.max(floor,scale-(fps<68?.18:.065)):up?Math.min(1,scale+.025):scale;
-        if(scale!==next)lastRatio=0;
-        scale=next;sampleTime=frames=renderMs=0;
-      }
-    }
-    // Re-evaluate the budget for a moving camera. Standing still (including
-    // spectating a death) can sustain a larger cached frame than a dash.
-    if(view.moving&&scale>.68&&renderMs>frames*6.5){
-      scale=.68;lastRatio=0;
-    }
+    const busy=state?.players[id]?.alive && !state.countdown && state.phase==='playing';
+    const next=document.hidden?scale:budget(dt,renderMs,busy && !r?.view.cached);
+    if(scale!==next){lastRatio=0;scale=next;}
+    const frameDt=dt;
     dt=Math.min(.08,dt);
     elapsed+=dt;
-    const ratio=Math.max(.25,canvas.clientWidth/Math.max(1,canvas.clientHeight));
+    const ratio=Math.max(.25,size.width/size.height);
     if(!r||ratio!==lastRatio){
       lastRatio=ratio;
       h=canvas.height=Math.round(scale*Math.min(510,Math.sqrt(358400/ratio)));
       w=canvas.width=Math.round(h*ratio);
-      r=raster(ctx,sky);
+      r=raster(ctx,sky,map);
       bloom.width=Math.ceil(w/8);
       bloom.height=Math.ceil(h/8);
       vignette=ctx.createRadialGradient(w/2,h/2,h*.34,w/2,h/2,w*.62);
@@ -106,15 +92,10 @@ export async function createWorld(canvas,map='spire'){
     const dash=body?.dodgeUntil>state?.time;
     const fresh=shots(state);
     const trigger=fresh.find(e=>e.owner===id);
-    kick*=Math.exp(-dt*14);
-    if(trigger||view.firing&&!firing)kick=1;
-    firing=view.firing;
-    // A tiny exponential tail on camera recoil formerly invalidated the
-    // terrain cache indefinitely. Ease the last half pixel back to rest
-    // on small buffers. Keep full weapon recoil and scoped precision.
-    const cutoff=scale<.7&&!view.zoom?Math.min(.24,50/h):0;
-    const lift=motion?.016*Math.max(0,kick-cutoff)/(1-cutoff):0;
-    r.begin(eye,yaw,pitch+lift,me?view.zoom?27:dash&&motion?88:78:66);
+    const pose=animate(state,me,view,trigger,frameDt);
+    // Keep the sight on the true aim ray. Recoil now lives on the model,
+    // so stationary fire also preserves the opaque terrain cache.
+    r.begin(eye,yaw,pitch,me?view.zoom?27:dash&&motion?88:78:66);
     r.terrain(terrain);
 
     if(state){
@@ -124,10 +105,9 @@ export async function createWorld(canvas,map='spire'){
     r.finish();
     if(!kit.isConnected)canvas.after(kit,barrel.layer);
     kit.hidden=!me?.alive||view.zoom||state?.phase!=='playing';
-    const hit=motion?kick:0;
     const sway=motion&&body?.grounded&&view.moving?Math.sin(elapsed*12)*.012:0;
-    const tip=kit.hidden?null:muzzle(view.weapon,sway,hit);
-    barrel.update(trigger,view.weapon,tip,dt,scale<.7);
+    const tip=kit.hidden?null:muzzle(pose.gun,sway,pose.back,pose.lift,pose.roll,pose.drop);
+    barrel.update(pose.trigger,pose.gun,tip,frameDt,scale<.7);
     if(!me)return;
 
     const screen=r.screen;
@@ -211,8 +191,8 @@ export async function createWorld(canvas,map='spire'){
     if(tip){
       const reflected=lighting.sample(eye);
       if(industrial)reflected[0]+=Math.max(0,1-Math.hypot(eye.x,eye.z)/17)*123;
-      shadeGun(view.weapon,kick,eye,yaw,reflected);
-      kit.style.transform='translate3d('+sway*100+'vh,'+(hit*4.4+Math.abs(sway)*100)+'vh,0) rotate('+(-hit*1.6)+'deg)';
+      shadeGun(pose,eye,yaw,reflected);
+      kit.style.transform=tip.transform;
     }
     // Wide soft light from a downsampled copy. The HUD is composited afterward.
     if(scale>=.68){
@@ -225,7 +205,7 @@ export async function createWorld(canvas,map='spire'){
     }
     ctx.fillStyle=vignette;
     ctx.fillRect(0,0,w,h);
-    renderMs+=performance.now()-start;
+    renderMs=performance.now()-start;
   }
-  return {draw,dispose:()=>{kit.remove();barrel.layer.remove();}};
+  return {draw,dispose:()=>{size.dispose();kit.remove();barrel.layer.remove();}};
 }

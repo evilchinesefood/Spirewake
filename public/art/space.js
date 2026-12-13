@@ -52,11 +52,25 @@ function planet(parent, position, radius) {
   rings.position.copy(p.position);
   rings.rotation.set(1.24,0,.0);
   rings.rotateY(.29);
+  // Flat rings have no thickness. The four radial bands share a single
+  // transparent draw and carry opacity as vertex alpha.
+  const positions=[],colors=[],idx=[];
   for (const [inner,outer,opacity] of [[1.19,1.53,.19],[1.54,1.56,.35],[1.58,1.68,.14],[1.73,1.74,.44]]) {
-    mesh(rings,new T.RingGeometry(radius*inner,radius*outer,160),new T.MeshBasicMaterial({
-      side:T.DoubleSide,color:0xadd9ff,transparent:true,opacity,depthWrite:false,fog:false
-    }));
+    for(let i=0;i<=160;i++){
+      const a=i*Math.PI/80, x=radius*Math.cos(a), y=radius*Math.sin(a);
+      const j=positions.length/3;
+      positions.push(x*inner,y*inner,0,x*outer,y*outer,0);
+      colors.push(1,1,1,opacity,1,1,1,opacity);
+      if(i)idx.push(j-2,j-1,j,j-1,j+1,j);
+    }
   }
+  const bands=new T.BufferGeometry();
+  bands.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  bands.setAttribute('color',new T.Float32BufferAttribute(colors,4));
+  bands.setIndex(idx);
+  mesh(rings,bands,new T.MeshBasicMaterial({
+    side:T.DoubleSide,color:0xadd9ff,vertexColors:true,transparent:true,depthWrite:false,fog:false,forceSinglePass:true
+  }));
   return p;
 }
 
@@ -70,7 +84,7 @@ function starTexture() {
   return new T.CanvasTexture(canvas);
 }
 
-export function buildSpace(scene) {
+export function buildSpace(scene,industrial=false) {
   const sky = new T.Group();
   scene.add(sky);
   const rand = seeded(951045);
@@ -78,6 +92,8 @@ export function buildSpace(scene) {
   const clouds = new T.TextureLoader().load('/art/nebula.jpg');
   clouds.colorSpace = T.SRGBColorSpace;
   mesh(sky,dome,new T.MeshBasicMaterial({map:clouds,side:T.BackSide,fog:false,depthWrite:false}));
+  // The closed chamber uses the same environment texture for reflections.
+  if(industrial)return sky;
   const sun = new T.Vector3(-327,145,-309);
   const disk=glow(sky,0xfff7da,36,1);
   disk.material.fog=false;

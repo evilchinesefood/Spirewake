@@ -23,7 +23,7 @@ export function texture(image, mipmaps=false) {
   return base;
 }
 
-export function raster(ctx,sky) {
+export function raster(ctx,sky,arena='spire') {
   const width=ctx.canvas.width,height=ctx.canvas.height;
   const image=ctx.createImageData(width,height);
   const pixels=new Uint32Array(image.data.buffer);
@@ -31,12 +31,26 @@ export function raster(ctx,sky) {
   const cx=width/2,cy=height/2;
   const view={width,height,cx,cy,pixels,depth,rgba:image.data};
   const near=.065;
-  let eye,s,c,sp,cp,f;
+  let eye,s,c,sp,cp,f,composited=false;
+  // The foundry has warm particulate haze rather than open-sky scatter.
+  // Packed channels are little-endian RGBA, just like ImageData.
+  const foundry=arena==='reactor';
+  const tintRB=foundry?0x4b0069:0x7a002f, tintG=foundry?0x3e00:0x5100;
+  const haze=new Uint8Array(512);
+  let fogStart=0;
   function begin(position,yaw,pitch,fov){
     eye=position;
     s=Math.sin(yaw); c=Math.cos(yaw);
     sp=Math.sin(pitch); cp=Math.cos(pitch);
-    f=cy/Math.tan(fov*Math.PI/360);
+    const lens=cy/Math.tan(fov*Math.PI/360);
+    if(f!==lens){
+      f=lens;
+      const clear=foundry?9:13;
+      fogStart=f/clear;
+      for(let i=0;i<haze.length;i++)
+        haze[i]=Math.min(119,Math.max(0,(f*4/(i+.5)-clear)*(foundry?2.9:2.25)));
+    }
+    composited=false;
     Object.assign(view,{eye,s,c,sp,cp,f});
     depth.fill(0);
   }
@@ -48,10 +62,15 @@ export function raster(ctx,sky) {
   function terrain(draw){
     const fixed=previous&&previous.x===eye.x&&previous.y===eye.y&&previous.z===eye.z&&
       previous.s===s&&previous.c===c&&previous.sp===sp&&previous.f===f;
-    if(fixed&&valid){
+    // Bake depth haze and open sky into the static layer. Shots, shadows
+    // and player silhouettes stay crisp when looking across a long bridge.
+    composited=true;
+    view.cached=Boolean(fixed&&valid);
+    if(view.cached){
       pixels.set(cache.pixels);depth.set(cache.depth);return;
     }
     draw(api,eye);
+    backdrop();
     valid=!!fixed;
     if(fixed){
       cache??={pixels:new Uint32Array(pixels.length),depth:new Float32Array(depth.length)};
@@ -85,8 +104,8 @@ export function raster(ctx,sky) {
 
   // Clip intersecting faces before the perspective divide, including their UVs.
   // A convex quad clipped to the near plane needs at most five vertices.
-  const projected=Array.from({length:5},()=>({x:0,y:0,z:0,k:0,u:0,v:0}));
-  const clipped=[];
+  const clipped=Array.from({length:5},()=>({x:0,y:0,z:0,k:0,u:0,v:0}));
+  const cut={x:0,y:0,z:near,u:0,v:0};
   function face(points,material){
     // Trivially reject an entire offscreen quad before clipping.
     let outside=31;
@@ -97,34 +116,45 @@ export function raster(ctx,sky) {
       if(!outside)break;
     }
     if(outside)return;
-    clipped.length=0;
-    let a=points.at(-1);
-    for(const b of points){
-      if((a.z>=near)!==(b.z>=near)){
-        const t=(near-a.z)/(b.z-a.z);
-        clipped.push(project({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:near,
-          u:a.u+(b.u-a.u)*t,v:a.v+(b.v-a.v)*t}));
+    let count=0;
+    if(points.length===4 && points[0].z>=near && points[1].z>=near &&
+       points[2].z>=near && points[3].z>=near){
+      // Most visible quads never cross the near plane. Reuse the same
+      // projection slots without clipping or growing temporary arrays.
+      for(let j=0;j<4;j++)project(points[j],clipped[j]);
+      count=4;
+    }else{
+      let a=points[points.length-1];
+      for(const b of points){
+        if((a.z>=near)!==(b.z>=near)){
+          const t=(near-a.z)/(b.z-a.z);
+          cut.x=a.x+(b.x-a.x)*t;cut.y=a.y+(b.y-a.y)*t;
+          cut.u=a.u+(b.u-a.u)*t;cut.v=a.v+(b.v-a.v)*t;
+          project(cut,clipped[count++]);
+        }
+        if(b.z>=near)project(b,clipped[count++]);
+        a=b;
       }
-      if(b.z>=near)clipped.push(project(b,projected[clipped.length]));
-      a=b;
     }
-    if(clipped.length<3)return;
-    if(material.levels) {
+    if(count<3)return;
+    if(material.levels && !material.density) {
       let screenArea=0,texelArea=0;
-      for(let j=0;j<clipped.length;j++) {
-        const a=clipped[j],b=clipped[(j+1)%clipped.length];
+      let a=clipped[count-1];
+      for(let j=0;j<count;j++) {
+        const b=clipped[j];
         screenArea+=a.x*b.y-a.y*b.x;
         texelArea+=(a.u*b.v-a.v*b.u)/(a.k*b.k);
+        a=b;
       }
       const ratio=Math.abs(texelArea)/(Math.abs(screenArea)+.001);
       const lod=ratio<3?0:ratio<12?1:ratio<48?2:ratio<192?3:ratio<768?4:5;
       if(lod){
         material=material.levels[lod];
         const factor=1/(1<<lod);
-        for(const p of clipped){p.u*=factor;p.v*=factor;}
+        for(let j=0;j<count;j++){clipped[j].u*=factor;clipped[j].v*=factor;}
       }
     }
-    for(let j=2;j<clipped.length;j++)triangle(clipped[0],clipped[j-1],clipped[j],material);
+    for(let j=2;j<count;j++)triangle(clipped[0],clipped[j-1],clipped[j],material);
   }
 
   function triangle(a,b,c,material){
@@ -141,6 +171,7 @@ export function raster(ctx,sky) {
     const uy=((c.u-a.u)*bx-(b.u-a.u)*dx)/area;
     const vx=((b.v-a.v)*dy-(c.v-a.v)*by)/area;
     const vy=((c.v-a.v)*bx-(b.v-a.v)*dx)/area;
+    const deck=material.density;
     const map=material.rgba, stride=material.width;
     const end=Math.min(height,Math.ceil(c.y-.5));
     for(let row=Math.max(0,Math.ceil(a.y-.5));row<end;row++){
@@ -149,11 +180,25 @@ export function raster(ctx,sky) {
       const x1=y<by?a.x+bx*y/by:b.x+(dx-bx)*(y-by)/(dy-by);
       const left=Math.max(0,Math.ceil(Math.min(x0,x1)-.5));
       const right=Math.min(width,Math.ceil(Math.max(x0,x1)-.5));
+      if(right<=left)continue;
       const x=left+.5-a.x;
       let k=a.k+kx*x+ky*y;
       let u=a.u+ux*x+uy*y,v=a.v+vx*x+vy*y;
       const stop=row*width+right;
-      if(map) {
+      if(deck){
+        // A deck spans from the viewer to the horizon. Select a mip per
+        // scanline so distant grates stop crawling without blurring boots.
+        const scale=(k+kx*(right-left)*.5)/deck;
+        const lod=scale>.83?0:scale>.4?1:scale>.2?2:scale>.1?3:scale>.05?4:5;
+        const level=material.levels[lod], texels=level.rgba, pitch=level.width;
+        const factor=1/(1<<lod);
+        for(let i=row*width+left;i<stop;i++,k+=kx,u+=ux,v+=vx){
+          if(k<=depth[i])continue;
+          const w=factor/k;
+          pixels[i]=texels[(u*w|0)+(v*w|0)*pitch];
+          depth[i]=k;
+        }
+      }else if(map) {
         for(let i=row*width+left;i<stop;i++,k+=kx,u+=ux,v+=vx) {
           if(k<=depth[i])continue;
           const pixel=map[(u/k|0)+(v/k|0)*stride];
@@ -168,20 +213,17 @@ export function raster(ctx,sky) {
   }
 
   // Sample the baked celestial sphere only for pixels without geometry.
-  function finish(){
+  function backdrop(){
     let i=0;
     for(let y=0;y<height;y++){
       const forward=f*cp+(y-cy)*sp,dy=f*sp-(y-cy)*cp,ay=Math.abs(dy);
       let dx=-cx*c-s*forward,dz=cx*s-c*forward;
       for(let x=0;x<width;x++,i++,dx+=c,dz-=s){
         if(depth[i]){
-          // A distant cold atmosphere, in packed RGB. No veil over the pilots
-          // or center of the near combat lane.
-          if(depth[i]<f/13){
-            const fog=Math.min(121,(f/depth[i]-13)*2.35)|0;
-            const src=pixels[i],keep=256-fog;
-            const rb=((src&0xff00ff)*keep+0x7b0037*fog)>>>8&0xff00ff;
-            const green=((src&0xff00)*keep+0x5500*fog)>>>8&0xff00;
+          if(depth[i]<fogStart){
+            const fog=haze[depth[i]*4|0],src=pixels[i],keep=256-fog;
+            const rb=((src&0xff00ff)*keep+tintRB*fog)>>>8&0xff00ff;
+            const green=((src&0xff00)*keep+tintG*fog)>>>8&0xff00;
             pixels[i]=0xff000000|rb|green;
           }
           continue;
@@ -198,6 +240,9 @@ export function raster(ctx,sky) {
         pixels[i]=sky[side][(256+255.99*u/k|0)+((256+255.99*v/k|0)<<9)];
       }
     }
+  }
+  function finish(){
+    if(!composited)backdrop();
     ctx.putImageData(image,0,0);
   }
   const api={begin,face,transform,screen,finish,terrain,view};

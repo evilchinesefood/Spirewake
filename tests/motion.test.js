@@ -111,3 +111,30 @@ for(const id of [4,5,6]){
     assert.equal(r.weapon,2);
   });
 }
+
+test('team variants reuse topology but keep independently colored paint',()=>{
+  for(let style=0;style<3;style++)for(let lod=0;lod<4;lod++){
+    const red=suitMeshes(style,0,lod),blue=suitMeshes(style,1,lod);
+    assert.equal(red.length,blue.length);
+    for(let i=0;i<red.length;i++)assert.equal(red[i].geometry,blue[i].geometry);
+    const chest=parts=>parts.find(p=>p.joint==='chest'&&!p.lit).colors;
+    assert.notDeepEqual(chest(red),chest(blue));
+  }
+});
+
+test('hands move first, the shoulder follows and all five firing actions recover cleanly',()=>{
+  const shots={};
+  for(const [kind,weapon,alt] of [['beam',2,false],['orb',2,true],['sniper',1,false],['rocket',3,false],['salvo',3,true]]){
+    const {tick,r}=scene(4,{weapon});
+    tick({fire:true,alt});
+    assert.equal(r.shotKind,kind);
+    const frames=Array.from({length:60},()=>tick());
+    const peak=metric=>frames.reduce((i,p,n)=>p[metric]>frames[i][metric]?n:i,0);
+    assert.ok(peak('kick')<peak('shoulder')&&peak('shoulder')<peak('recovery'),kind);
+    assert.ok(frames[peak('recovery')].recovery>0);
+    for(const k of ['kick','shoulder','recovery','twist'])assert.equal(frames.at(-1)[k],0);
+    shots[kind]=frames[peak('kick')];
+  }
+  assert.ok(shots.orb.kick>shots.beam.kick&&shots.beam.twist*shots.orb.twist<0);
+  assert.ok(shots.salvo.kick>shots.rocket.kick);
+});

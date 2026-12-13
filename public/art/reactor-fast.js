@@ -1,3 +1,4 @@
+import {laneLight} from './lane-light.js';
 // The Reactor uses prelit surfaces for the static industrial lighting. Only
 // moving sparks, vapour and the corona are composited during a live frame.
 import {texture} from './raster.js';
@@ -103,6 +104,7 @@ function deckMap(images,arena){
       }
       g.restore();
     }
+    laneLight(g,true);
     // Incandescent reflections and carbon at the four lips of the pit.
     for(let i=0;i<4;i++){
       g.save();g.rotate(i*Math.PI*.5);
@@ -328,6 +330,7 @@ function materials(images){
 // on the inside of the shell, on the exterior of a box and beneath the floor.
 export function reactorCourse(images,arena=arenaFor('reactor')){
   const m=materials(images),deck=deckMap(images,arena),faces=[];
+  deck.density=floorScale;
   const bath=arena.killY;
   function quad(axis,side,level,mat,a,b,c,d,uv){
     const w=mat.width,h=mat.height;

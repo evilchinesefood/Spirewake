@@ -60,3 +60,36 @@ test('Fast clips a near corner and reuses the projection buffer safely',()=>{
   assert.equal(pixel(),0xffabc123);
   assert.equal(pixel(28,29),0xff454545);
 });
+
+test('a settled camera restores a complete sky and haze but leaves new actors unfiltered',()=>{
+  const {world,quad,pixel}=frame();
+  const paint=0xffdedede, actor=0xff0088ff;
+  let renders=0;
+  const backdrop=()=>{
+    world.begin({x:0,y:0,z:0},0,0,90);
+    world.terrain(()=>{renders++;world.face(quad(38,30),paint);});
+  };
+  backdrop();world.finish();
+  const hazy=pixel();
+  assert.notEqual(hazy,paint);
+  backdrop();
+  world.view.pixels[16*32+16]=actor;
+  world.finish();
+  assert.equal(pixel(),actor);
+  backdrop();world.finish();
+  assert.equal(renders,2);
+  assert.equal(pixel(),hazy);
+});
+
+test('Fast filters a receding deck by distance even on a single long quad',()=>{
+  const {world,pixel}=frame();
+  const levels=Array.from({length:6},(_,i)=>{
+    const width=256>>i;
+    return {width,height:width,rgba:new Uint32Array(width*width).fill(0xff112200+i)};
+  });
+  const row=(z,v)=>[-1,1].map(x=>({x:x*z,y:1,z,u:x>0?256:0,v}));
+  world.face([...row(1,0),...row(12,256).reverse()],{...levels[0],levels,density:14});
+  world.finish();
+  assert.equal(pixel(16,31),0xff112200);
+  assert.ok(pixel(16,18)>pixel(16,31));
+});

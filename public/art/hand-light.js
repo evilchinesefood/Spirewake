@@ -24,18 +24,71 @@ function reflection(image,warm){
   return layer;
 }
 
+// Small in-world indicators. Coordinates are measured on the baked art in
+// viewport units (720 high) and inherit the very same transform as the gun.
+// Only the short strip or scope lens is redrawn, and only during recharge.
+function indicator(display) {
+  const ctx=display.getContext('2d');
+  const regions=[null,[397,207,122,122],[276,184,194,77],[250,88,104,43]];
+  let previous=-1,weapon=0;
+  return (gun,progress)=>{
+    const level=Math.round(progress*32);
+    if(level===previous&&gun===weapon)return;
+    weapon=gun;
+    previous=level;
+    display.hidden=level===32;
+    if(display.hidden)return;
+    const [x,y,w,h]=regions[gun];
+    if(display.width!==2*w){
+      display.width=w*2;
+      display.height=h*2;
+      Object.assign(display.style,{left:(36+x)/7.2+'vh',top:(23.73+y)/7.2+'vh',width:w/7.2+'vh',height:h/7.2+'vh'});
+      ctx.setTransform(2,0,0,2,-2*x,-2*y);
+    }
+    ctx.clearRect(x,y,w,h);
+    if(gun===1){
+      // The recessed optic contracts, then lights up around the perimeter.
+      ctx.save();
+      ctx.translate(457,268);
+      ctx.transform(1,0,-.08,1.12,0,0);
+      ctx.lineWidth=3;
+      ctx.strokeStyle='#e8acff';
+      ctx.beginPath();ctx.arc(0,0,48,-Math.PI/2,Math.PI*(progress*2-.5));ctx.stroke();
+      ctx.globalAlpha=1-progress;
+      ctx.fillStyle='#9f63ff';
+      ctx.beginPath();ctx.arc(0,0,6+32*progress,0,2*Math.PI);ctx.fill();
+      ctx.restore();
+    }else{
+      // Charge from the far end toward the player. The strip is foreshortened.
+      const count=gun===2?7:3;
+      for(let i=0;i<count;i++){
+        const t=i/(count-1);
+        const z=gun===2?t*(.86+.14*t):t;
+        const u=gun===2?335+89*z:279+42*z;
+        const v=gun===2?204+44*z:101+14*z;
+        const length=gun===2?28+5*z:18+3*z;
+        ctx.fillStyle=i>=progress*count?'#10212b':i+1>progress*count?'#ffffff':gun===2?'#6af6ff':'#ff9929';
+        ctx.beginPath();ctx.roundRect(u-length,v-3.5,length*2,7,3);ctx.fill();
+      }
+    }
+  };
+}
+
 export function handLight(kit,images){
   const sets=[];
   for(let i=1;i<4;i++){
     const image=images['gun'+i];
     sets[i]=[image,reflection(image,false),reflection(image,true)];
   }
+  const display=document.createElement('canvas'),update=indicator(display);
   let weapon=0;
-  return (gun,kick,eye,yaw,light)=>{
+  return (pose,eye,yaw,light)=>{
+    const {gun,flash:kick}=pose;
     if(gun!==weapon){
       weapon=gun;
-      kit.replaceChildren(...sets[gun]);
+      kit.replaceChildren(...sets[gun],display);
     }
+    update(gun,pose.charge);
     const [,ice,fire]=sets[gun],vault=Math.abs(eye.z)>37&&Math.abs(eye.x)<8;
     const fill=.5+.5*Math.cos(yaw*2.1+eye.x*.25);
     const [r,g,b]=light;

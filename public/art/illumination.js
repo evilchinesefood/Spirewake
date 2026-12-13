@@ -10,11 +10,18 @@ const sq=x=>x*x;
 
 // Skip rows outside the projected light volume. Tighten the depth interval
 // before reconstructing camera-space positions on affected surfaces.
-function illuminate(r,light,stride){
+function illuminate(r,light,stride,wide){
   const {x,y,z,radius:R,color,gain,mark}=light;
   const {width,height,cx,cy,f,depth,rgba}=r.view;
   const a=r.transform(x,y,z);
   if(a.z+R<=.1)return;
+  if(Math.abs(a.x)*f>cx*a.z+R*Math.sqrt(f*f+cx*cx) ||
+     Math.abs(a.y)*f>cy*a.z+R*Math.sqrt(f*f+cy*cy))return;
+  if(wide && a.z<=R+.1){
+    wide.push({x:a.x,y:a.y,z:a.z,inv:1/(R*R),gain,
+      red:color>>16,green:color>>8&255,blue:color&255});
+    return;
+  }
   // When the near plane intersects a volume its center can be behind
   // the eye. A projected center would push that light outside the viewport.
   const k=a.z>R?f/a.z:0,sx=cx+a.x*k,sy=cy+a.y*k;
@@ -62,6 +69,40 @@ function illuminate(r,light,stride){
         const n=i*4;
         const bounce=att*(.43+.003*rgba[n+1]);
         rgba[n]+=red*bounce;rgba[n+1]+=green*bounce;rgba[n+2]+=blue*bounce;
+      }
+    }
+  }
+}
+
+// In a corner, several nearby flashes can each cover the whole viewport.
+// Evaluate their shared 4x4 samples together and touch the wall only once.
+// Scorch marks keep their own world-space pattern and are drawn first.
+function overlappingLights({width,height,cx,cy,f,depth,rgba},wide){
+  for(let y=0;y<height;y+=4){
+    const bottom=Math.min(y+4,height);
+    for(let x=0,idx=y*width;x<width;x+=4,idx+=4){
+      const d=depth[idx];
+      if(!d)continue;
+      const u=(x-cx+.5)/d,v=(y-cy+.5)/d,z=f/d;
+      let red=0,green=0,blue=0;
+      for(let i=0;i<wide.length;i++){
+        const l=wide[i];
+        const norm=(sq(u-l.x)+sq(v-l.y)+sq(z-l.z))*l.inv;
+        if(norm>=1)continue;
+        // Factor out the surface color. Each earlier light also raises
+        // the green-channel response used by the next additive pass.
+        const att=l.gain*sq(1-norm)/(.98+3.8*norm)*(1+.003*green);
+        red+=l.red*att;green+=l.green*att;blue+=l.blue*att;
+      }
+      if(red+green+blue<.4)continue;
+      const count=Math.min(4,width-x);
+      for(let row=y;row<bottom;row++){
+        const start=row*width+x;
+        for(let j=start;j<start+count;j++){
+          if(Math.abs(depth[j]-d)>.14*d)continue;
+          const n=j*4,bounce=.43+.003*rgba[n+1];
+          rgba[n]+=red*bounce;rgba[n+1]+=green*bounce;rgba[n+2]+=blue*bounce;
+        }
       }
     }
   }
@@ -126,7 +167,7 @@ function cast(r,pilot,floorY){
 
 export function lightField(surface=floorY){
   let round,last=-1,time=-1;
-  const lights=[],marks=[],bursts=[],life=new Map();
+  const lights=[],wide=[],marks=[],bursts=[],life=new Map();
   function add(x,y,z,radius,color,gain){
     lights.push({x,y,z,radius,color,gain});
   }
@@ -205,10 +246,12 @@ export function lightField(surface=floorY){
     }
     lights.sort((a,b)=>a.cost-b.cost);
     const budget=scale<.67?3:scale<.83?5:9;
+    wide.length=0;
     for(let i=0;i<Math.min(lights.length,budget);i++){
       const l=lights[i];
-      if(l.cost<170)illuminate(r,l,scale<.7?4:3);
+      if(l.cost<170)illuminate(r,l,scale<.7?4:3,scale<.67?wide:null);
     }
+    if(wide.length)overlappingLights(r.view,wide);
   }
   function sample(pos){
     let red=0,green=0,blue=0;

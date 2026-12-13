@@ -2,6 +2,17 @@
 
 This inventory covers the graphics pass on top of `fc5e28b`. All new meshes were built in the project. The six externally sourced files are surface scans from Poly Haven. The game loads local copies and needs no external asset service.
 
+## Armor and firing animations
+
+| Status | Asset | Implementation |
+|---|---|---|
+| Created | Three revised armor sets, nine portraits and badges | Original armor geometry, material details and portraits from the [character inventory](CHARACTERS.md) |
+| Created | Five firing actions and weapon transitions | `public/art/viewmodel.js` drives the first-person poses. `motion.js` animates the pilot’s grip, arms and shoulders. `hand-light.js` draws the charge indicators and `figures.js` animates the High models. |
+| Created | Deck lighting, panel seams and underside fixtures | `public/art/lane-light.js`, `course.js` and `reactor-fast.js` paint the deck and platform surfaces at load time using existing materials. |
+| Created | Bloom, edge smoothing, lamp and haze effects | Original shaders in `public/art/post.js` and `arena.js`, plus software shading in `raster.js` |
+
+No new third-party assets were added in this pass.
+
 ## The Reactor and match setup
 
 | Status | Asset | Source and usage |
