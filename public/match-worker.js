@@ -4,7 +4,7 @@ import {Match} from '/game/match.js';
 // entire room, including its clock and queued inputs.
 self.onmessage=({data})=>{
   const params=new URLSearchParams(data);
-  const match=new Match(undefined,{map:params.get('map'),mode:params.get('mode')});
+  const match=new Match(undefined,{map:params.get('map'),mode:params.get('mode'),difficulty:params.get('difficulty')});
   const id=match.join(params.get('name')||'Pilot',Number(params.get('style')));
   const publish=()=>self.postMessage(JSON.stringify({type:'state',state:match.snapshot()}));
   self.postMessage(JSON.stringify({type:'welcome',room:params.get('room'),id}));

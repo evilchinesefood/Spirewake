@@ -46,14 +46,14 @@
     <main id="pages">
     <section id="lobby" aria-label="Main menu">
       <h1 id="arena-title" aria-label="Twin Spire"><span><b id="arena-first">Twin</b><i></i></span><span id="arena-last">Spire</span></h1>
-      <div class="subtitle"><b id="lobby-format">4v4</b><i></i><span id="lobby-mode">Capture the flag</span></div>
+      <div class="subtitle"><b id="lobby-format">4v4</b><i></i><span id="lobby-mode">Capture the flag</span><i></i><span id="lobby-difficulty"></span></div>
       <nav aria-label="Main menu">
         <button type="button" class="action primary" id="play" disabled><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>Play now</span><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button>
         <button type="button" class="action " data-page="setup"><svg class="icon" aria-hidden="true"><use href="#i-tune"/></svg><span>Match setup</span><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button><button type="button" class="action " data-page="settings"><svg class="icon" aria-hidden="true"><use href="#i-cog"/></svg><span>Settings</span><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button><button type="button" class="action " data-page="controls"><svg class="icon" aria-hidden="true"><use href="#i-controls"/></svg><span>Controls</span><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button>
       </nav>
     </section>
     <section id="pause" hidden aria-label="Match menu">
-      <div class="kicker"><span id="pause-map"></span><em>/</em><span id="pause-mode"></span><em>/</em><span id="pause-style"></span></div>
+      <div class="kicker"><span id="pause-map"></span><em>/</em><span id="pause-mode"></span><em>/</em><span id="pause-difficulty"></span><em>/</em><span id="pause-style"></span></div>
       <h2>Match menu</h2>
       <nav aria-label="Match menu">
         <button type="button" class="action primary" id="resume" ><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>Resume</span><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button>
@@ -82,18 +82,25 @@
           <div class="choices" role="group" aria-labelledby="mode-label" id="mode-choices"></div>
           <p class="setup-note" id="mode-info" aria-live="polite"></p>
         </div>
-        <div id="bot-note" hidden>
-          <div class="group">Local match</div>
-          <p class="setup-note">You and seven bots play in this browser. Room invites are unavailable.</p>
+        <div class="difficulty-panel">
+          <div class="group" id="difficulty-label">Bot difficulty</div>
+          <div class="choices" role="group" aria-labelledby="difficulty-label" aria-describedby="difficulty-info" id="difficulty-choices"></div>
+          <p class="setup-note" id="difficulty-info" aria-live="polite"></p>
         </div>
         <div class="room-panel">
           <label class="group" for="room">Room code</label>
           <div class="code"><input id="room" maxlength="24" spellcheck="false" autocapitalize="characters" aria-describedby="room-hint">
             <button type="button" id="new-room"><svg class="icon" aria-hidden="true"><use href="#i-reset"/></svg> New code</button>
           </div>
-          <p id="room-hint">Enter a code to join with the host’s arena and rules.</p>
+          <p id="room-hint">The host sets the arena, mode and bot difficulty.</p>
         </div>
-        <div class="pair"><button type="button" class="action primary" id="join" disabled><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>Play</span><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button><button type="button" class="action " id="invite" data-invite><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg><span>Copy invite</span><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button></div>
+        <div class="start-panel">
+          <div id="bot-note" hidden>
+            <div class="group">Local match</div>
+            <p class="setup-note">Play solo with seven bots. Invites are unavailable.</p>
+          </div>
+          <div class="pair"><button type="button" class="action primary" id="join" disabled><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>Play</span><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button><button type="button" class="action " id="invite" data-invite><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg><span>Copy invite</span><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button></div>
+        </div>
       </form>
     </section>    <section hidden id="settings" class="sheet" aria-labelledby="settings-title">
       <button class="back" type="button" data-back><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg> Back</button>

@@ -46,10 +46,13 @@ async function check(page){
       await page.click('#join');
       await page.waitForSelector('[data-screen=playing] #hud');
       assert.deepEqual([state.map,state.mode,state.players[id].style],[map,mode,style]);
+      assert.equal(state.difficulty,'easy');
       assert.equal(state.flags.length,mode==='ctf'?2:0);
       assert.equal(state.players.length,8);
       assert.equal(await page.getAttribute('#pilot-badge','alt'),['Bastion','Wraith','Jackal'][style]);
       await page.waitForFunction(()=>!document.getElementById('count').textContent);
+      await page.waitForFunction(()=>document.getElementById('objective').textContent.startsWith('Bot shield'));
+      if(i===1)await shot('Bot-shield');
       const start=state.players[id];
       await page.keyboard.down('w');
       await page.mouse.down();
@@ -62,6 +65,8 @@ async function check(page){
       await page.keyboard.up('w');
       await page.mouse.up();
       const end=state.players[id];
+      assert.equal(end.botGraceUntil,0);
+      assert.ok(!(await page.textContent('#objective')).includes('Bot shield'));
       assert.ok(Math.hypot(end.x-start.x,end.z-start.z)>2||!end.alive,label+' movement');
       if(out&&map==='reactor'){
         await page.mouse.down({button:'right'});
@@ -106,12 +111,14 @@ async function check(page){
   await page.fill('#callsign','Ajax');
   await page.click('button[data-map=reactor]');
   await page.click('button[data-mode=dm]');
+  await page.click('button[data-difficulty=normal]');
   await page.click('button[data-style="1"]');
   await page.click('#join');
   await page.waitForSelector('#hud');
   const link=new URL(page.url());
   link.searchParams.set('map','spire');
   link.searchParams.set('mode','ctf');
+  link.searchParams.set('difficulty','hard');
   link.searchParams.set('quality','fast');
   const guest=await page.context().browser().newPage();
   guest.setDefaultTimeout(18000);
@@ -130,6 +137,8 @@ async function check(page){
   await guest.waitForSelector('[data-arena=reactor][data-match=dm] #hud');
   assert.equal(new URL(guest.url()).searchParams.get('map'),'reactor');
   assert.equal(new URL(guest.url()).searchParams.get('mode'),'dm');
+  assert.equal(new URL(guest.url()).searchParams.get('difficulty'),'normal');
+  assert.equal(await guest.textContent('#pause-difficulty'),'Normal bots');
   await guest.keyboard.down('Tab');
   await guest.waitForSelector('#scores');
   const crew=await guest.locator('#scores tbody tr').evaluateAll(rows=>

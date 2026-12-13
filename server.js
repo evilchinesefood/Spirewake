@@ -119,7 +119,8 @@ export function createGameServer({host = '127.0.0.1'} = {}) {
         // or an outdated invite always uses the room's authoritative rules.
         const map = url.searchParams.get('map');
         const mode = url.searchParams.get('mode');
-        room = {match: new Match(undefined, {map, mode}), clients: new Map()};
+        const difficulty = url.searchParams.get('difficulty');
+        room = {match: new Match(undefined, {map, mode, difficulty}), clients: new Map()};
         rooms.set(code, room);
       }
       const style = url.searchParams.get('style');

@@ -4,6 +4,26 @@ import {eyeHeight} from './combat.js';
 import {hookTarget} from '../shared/movement.js';
 import {navigation, planar, point} from './navigation.js';
 
+// Ease the pressure on human pilots without making fights between bots
+// grind to a halt. Hard keeps the original timing, range and accuracy.
+export const botProfiles = {
+  easy:   {grace: 2.5, range: 26, reaction: .78, pause: .64, spread: 1.52, lag: .085, focus: 1, agility: .45, rocketMin: 10},
+  normal: {grace: 1.3, range: 34, reaction: .46, pause: .38, spread: 1.2,  lag: .045, focus: 2, agility: .75, rocketMin: 7},
+  hard:   {grace: 0,   range: 51, reaction: .22, pause: 0,   spread: 1,    lag: 0,    focus: 8, agility: 1, rocketMin: 0},
+};
+
+function targetDistance(match, p, q, distance) {
+  if (q.bot || match.difficulty === 'hard') return distance;
+  const profile = botProfiles[match.difficulty];
+  if (q.botGraceUntil > match.time || distance > profile.range) return Infinity;
+  // Prefer a different rival if another bot already has this pilot's attention.
+  let attackers = 0;
+  for (const other of match.players) {
+    if (other !== p && other.bot && other.alive && other.targetId === q.id) attackers++;
+  }
+  return attackers >= profile.focus ? distance * 3 : distance;
+}
+
 function objective(match, p, walkable) {
   if (match.mode !== 'ctf') return ['hunt', null];
   const {stands} = match.arena;
@@ -20,7 +40,8 @@ function objective(match, p, walkable) {
       return ['escort', walkable(carrier, close) ? close : carrier];
     }
   }
-  if (slot === 3) {
+  // Split offense and defense evenly on Easy so a team can regroup between captures.
+  if (slot === 3 || (slot === 1 && match.difficulty === 'easy')) {
     if (match.map === 'reactor') {
       const z = Math.sign(stands[p.team].z) * (23 + Math.sin(match.time * .61));
       return ['defend', point(8 * Math.sin(match.time * .45 + p.id), z)];
@@ -38,7 +59,7 @@ function spotEnemy(match, p) {
   for (const q of match.players) {
     if (!match.enemies(p, q) || !q.alive) continue;
     const distance = planar(p, q);
-    const weight = distance * (q.id === stolen ? 0.48 : q.id === p.targetId && match.mode !== 'ctf' ? .8 : 1);
+    const weight = targetDistance(match, p, q, distance) * (q.id === stolen ? 0.48 : q.id === p.targetId && match.mode !== 'ctf' ? .8 : 1);
     if (distance > (p.role === 'defend' ? 51 : 39) || weight >= bestWeight) continue;
     if (match.arena.visible(eyes, {x: q.x, y: q.y + 1.05, z: q.z})) { best = q; bestWeight = weight; }
   }
@@ -141,7 +162,7 @@ function hunt(match, p) {
   let best = null, d = Infinity;
   for (const q of match.players) {
     if (!q.alive || !match.enemies(p, q)) continue;
-    const range = planar(p, q);
+    const range = targetDistance(match, p, q, planar(p, q));
     if (range < d) { d = range; best = q; }
   }
   return best || match.arena.stands[1 - p.team];
@@ -164,6 +185,7 @@ function circle(match, p, q, walkable) {
 
 export function botInput(match, p) {
   const {arena} = match, {stands} = arena;
+  const profile = botProfiles[match.difficulty];
   const {walkable, steer} = navigation(arena);
   const classic = match.map === 'spire' && match.mode === 'ctf';
   const [role, goal] = objective(match, p, walkable);
@@ -234,10 +256,11 @@ export function botInput(match, p) {
   let pitch = 0, fire = false, alt = false, weapon = p.weapon;
   if (q) {
     const range = planar(p, q);
-    const rocket = range < 17 && (classic || range > 4) && p.inventory.includes(3);
+    const rocket = range < 17 && (classic || range > 4) && range >= profile.rocketMin && p.inventory.includes(3);
     weapon = range > (classic ? 28 : 17) && p.inventory.includes(1) ? 1 : rocket ? 3 : 2;
-    const jitter = (p.role === 'retrieve' ? 0.048 : 0.077) + 0.55 / Math.max(6, range);
-    const lead = weapon === 3 ? range / 38 : 0;
+    const skill = q.bot ? botProfiles.hard : profile;
+    const jitter = ((p.role === 'retrieve' ? 0.048 : 0.077) + 0.55 / Math.max(6, range)) * skill.spread;
+    const lead = (weapon === 3 ? range / 38 : 0) - skill.lag;
     const tx = q.x + q.vx * lead * 0.72 - p.x;
     const tz = q.z + q.vz * lead * 0.72 - p.z;
     const ty = q.y + (weapon === 3 ? 0.25 : 1.15) - (p.y + eyeHeight);
@@ -245,23 +268,26 @@ export function botInput(match, p) {
     pitch = Math.atan2(ty, Math.hypot(tx, tz)) + (match.random() - 0.5) * jitter;
     if (q.id !== p.targetId) {
       p.targetId = q.id;
-      p.reactAt = match.time + 0.22 + match.random() * 0.32;
+      p.reactAt = match.time + skill.reaction + match.random() * 0.32;
     }
     const aggression = role === 'hunt' ? .39 : role === 'defend' || role === 'retrieve' ? .19 : range < 13 ? .24 : .115;
     fire = match.time >= p.reactAt && match.random() < aggression;
+    if (fire && skill.pause) p.reactAt = match.time + skill.pause;
     alt = fire && weapon === 2 && range < 19 && match.random() < 0.16;
     if (!classic && fire && weapon === 3 && range > 7 && match.random() < .26) alt = true;
   } else p.targetId = null;
-  const speed = distance > 0.55 ? 1 / distance : 0;
+  // Give pilots a readable window to track a strafing rival or catch a carrier.
+  const pace = role === 'return' || (q && role === 'hunt' && !loot && p.grounded) ? .6 + .4 * profile.agility : 1;
+  const speed = distance > 0.55 ? pace / distance : 0;
   const forward = (-dx * Math.sin(yaw) - dz * Math.cos(yaw)) * speed;
   const strafe = (dx * Math.cos(yaw) - dz * Math.sin(yaw)) * speed;
   // Carriers dash along the route, never along an arbitrary aim axis.
   let dodge = null;
-  if (role === 'return' && p.grounded && distance > 5 && match.random() < 0.045) {
+  if (role === 'return' && p.grounded && distance > 5 && match.random() < 0.045 * profile.agility) {
     dodge = 'dash';
   }
-  if (role === 'hunt' && p.grounded && distance > 5.5 && match.random() < .075) dodge = 'dash';
+  if (role === 'hunt' && p.grounded && distance > 5.5 && match.random() < .075 * profile.agility) dodge = 'dash';
   const jump = q && p.grounded && (role === 'attack' || role === 'hunt') && planar(p, q) < 17 &&
-    walkable(p, point(p.x + p.vx * .8, p.z + p.vz * .8)) && match.random() < .095;
+    walkable(p, point(p.x + p.vx * .8, p.z + p.vz * .8)) && match.random() < .095 * profile.agility;
   return {forward, strafe, yaw, pitch, weapon, fire, alt, dodge, jump, jet};
 }

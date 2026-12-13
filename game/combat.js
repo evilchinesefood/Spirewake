@@ -15,7 +15,7 @@ function trace(match, origin, dir, range, owner, canCombo) {
   let hit = null;
   let solid = distance < range;
   for (const p of match.players) {
-    if (!p.alive || !match.enemies(p, owner)) continue;
+    if (!p.alive || !match.enemies(p, owner) || (owner.bot && p.botGraceUntil > match.time)) continue;
     const t = rayBox(origin, dir, distance, {
       x0: p.x - radius, x1: p.x + radius, z0: p.z - radius, z1: p.z + radius,
       y0: p.y, y1: p.y + bodyHeight,
@@ -51,7 +51,7 @@ function explode(match, owner, center, kind, direct) {
   if (kind === 'orb') burst.orb = true;
   for (const p of match.players) {
     if (match.phase !== 'playing') break;
-    if (!p.alive || (p !== owner && !match.enemies(p, owner))) continue;
+    if (!p.alive || (p !== owner && !match.enemies(p, owner)) || (owner.bot && p.botGraceUntil > match.time)) continue;
     const middle = {x: p.x, y: p.y + 0.9, z: p.z};
     const distance = Math.hypot(center.x - middle.x, center.y - middle.y, center.z - middle.z);
     if (p !== direct && (distance >= spec.radius || !match.arena.visible(center, middle))) continue;
@@ -68,6 +68,7 @@ function explode(match, owner, center, kind, direct) {
 
 export function fireWeapon(match, p, alt) {
   if (match.time < p.readyToFire || (p.weapon === 1 && alt)) return;
+  p.botGraceUntil = 0;
   const start = {x: p.x, y: p.y + eyeHeight, z: p.z};
   const cp = Math.cos(p.pitch);
   const dir = {x: -Math.sin(p.yaw) * cp, y: Math.sin(p.pitch), z: -Math.cos(p.yaw) * cp};

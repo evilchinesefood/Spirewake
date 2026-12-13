@@ -68,15 +68,16 @@ test('falling into the coolant returns a carried flag and awards no enemy kill',
   assert.ok(m.players.every(p=>!p.kills));
   assert.deepEqual(m.score,[0,0]);
 });
-test('an invite sets map and mode without replacing personal armor or unrelated settings',()=>{
-  const storage={getItem:()=>JSON.stringify({style:2,map:'spire',mode:'ctf'})};
-  const invite=roomOptions(new URL('https://arena.example/?room=LAUNCH&quality=fast'),{style:0,map:'reactor',mode:'dm'});
+test('an invite sets map, mode and difficulty without replacing personal armor or unrelated settings',()=>{
+  const storage={getItem:()=>JSON.stringify({style:2,map:'spire',mode:'ctf',difficulty:'normal'})};
+  const invite=roomOptions(new URL('https://arena.example/?room=LAUNCH&quality=fast'),{style:0,map:'reactor',mode:'dm',difficulty:'hard'});
   assert.equal(invite.searchParams.has('style'),false);
   assert.equal(invite.searchParams.get('quality'),'fast');
   assert.equal(invite.searchParams.get('room'),'LAUNCH');
-  assert.deepEqual(matchOptions(invite,storage),{style:2,map:'reactor',mode:'dm'});
-  const invalid=new URL('https://arena.example/?mode=constructor&map=void&style=2');
+  assert.deepEqual(matchOptions(invite,storage),{style:2,map:'reactor',mode:'dm',difficulty:'hard'});
+  assert.equal(matchOptions(new URL('https://arena.example/'),storage).difficulty,'normal');
+  const invalid=new URL('https://arena.example/?mode=constructor&map=void&style=2&difficulty=toString');
   for(const getItem of [()=>'{',()=>{throw Error();},()=>JSON.stringify({style:-1})]){
-    assert.deepEqual(matchOptions(invalid,{getItem}),{style:0,map:'spire',mode:'ctf'});
+    assert.deepEqual(matchOptions(invalid,{getItem}),{style:0,map:'spire',mode:'ctf',difficulty:'easy'});
   }
 });

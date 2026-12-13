@@ -9,3 +9,7 @@ export const styles = ['Bastion', 'Wraith', 'Jackal'];
 // Each team fields all three suits when bots occupy all eight seats.
 const seats = [0, 1, 2, 1, 0, 1, 2, 2];
 export const styleFor = id => seats[id % seats.length];
+
+export const DIFFICULTIES = {easy: 'Easy', normal: 'Normal', hard: 'Hard'};
+export const difficultyFor = value =>
+  typeof value === 'string' && Object.hasOwn(DIFFICULTIES, value) ? value : 'easy';

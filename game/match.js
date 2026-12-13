@@ -1,8 +1,8 @@
 import { move, dodges } from '../shared/movement.js';
 import { arenaFor } from '../shared/arena.js';
-import { rules, styles, styleFor } from '../shared/rules.js';
+import { rules, styles, styleFor, difficultyFor } from '../shared/rules.js';
 import { fireWeapon, stepProjectiles } from './combat.js';
-import { botInput } from './bots.js';
+import { botInput, botProfiles } from './bots.js';
 
 const warnings = [[60,'minute'],[30,'thirty'],[10,'ten']];
 const chains = [null, null, 'doubleKill', 'tripleKill', 'quadKill', 'pentaKill', 'annihilation'];
@@ -14,8 +14,12 @@ const number = (n, fallback) => typeof n === 'number' && Number.isFinite(n) ? n 
 const homeFlag = (arena, team) => ({team, state: 'home', carrier: null, ...arena.stands[team], returnAt: 0});
 const idle = p => ({forward: 0, strafe: 0, yaw: p.yaw, pitch: 0, weapon: p.weapon, fire: false, alt: false, jump: false, dodge: null});
 
-function spawn(p, now, {x, y, z, yaw}) {
+function spawn(p, match) {
+  const now = match.time;
+  const {x, y, z, yaw} = match.spawnPoint(p);
+  const grace = botProfiles[match.difficulty].grace;
   Object.assign(p, {
+    botGraceUntil: p.bot || !grace ? 0 : now + match.countdown + grace,
     x, y, z, yaw, pitch: 0, hp: 100, alive: true, respawn: 0, weapon: 2,
     vx: 0, vy: 0, vz: 0, grounded: true, airJump: true, airDash: true, ack: 0, graceUntil: 0, dodgeUntil: 0, nextDodge: 0, padReady: 0,
     fuel: 1, exhausted: false, jet: false, hook: null, hookReady: 0, hookUntil: 0, hookHeld: false,
@@ -31,11 +35,12 @@ const touches = (p, flag) => Math.hypot(p.x - flag.x, p.z - flag.z) <= 1.55 &&
   Math.abs(p.y - flag.y) <= 2;
 
 export class Match {
-  constructor(seed = Math.floor(Math.random() * 0x100000000), {map, mode} = {}) {
+  constructor(seed = Math.floor(Math.random() * 0x100000000), {map, mode, difficulty} = {}) {
     this.seed = seed >>> 0;
     this.map = map === 'reactor' ? 'reactor' : 'spire';
     this.arena = arenaFor(this.map);
     this.mode = typeof mode === 'string' && Object.hasOwn(rules, mode) ? mode : 'ctf';
+    this.difficulty = difficultyFor(difficulty);
     this.limit = rules[this.mode].limit;
     this.time = 0;
     this.round = 0;
@@ -105,7 +110,7 @@ export class Match {
     this.effects = [];
     for (const p of this.players) {
       Object.assign(p, {kills: 0, deaths: 0, captures: 0});
-      spawn(p, this.time, this.spawnPoint(p));
+      spawn(p, this);
     }
   }
 
@@ -117,7 +122,7 @@ export class Match {
     // An entrant starts from zero. Completed standings and accumulated team
     // points remain attributable to the players who earned them.
     Object.assign(p, {name, bot, style, kills: 0, deaths: 0, captures: 0});
-    spawn(p, this.time, this.spawnPoint(p));
+    spawn(p, this);
     if (this.mode === 'dm' && this.phase === 'playing') {
       this.score[p.id] = 0;
       // Replacing a tied leader in sudden death can leave a sole winner.
@@ -274,6 +279,7 @@ export class Match {
       if (flag.state !== 'carried') {
         const thief = living.find(p => p.team !== flag.team && touches(p, flag));
         if (thief) {
+          thief.botGraceUntil = 0;
           Object.assign(flag, {state: 'carried', carrier: thief.id, returnAt: 0});
           this.announce('Taken', {flag: flag.team});
         }
@@ -320,7 +326,7 @@ export class Match {
     for (const p of this.players) {
       if (!p.alive) {
         p.respawn = Math.max(0, p.respawn - dt);
-        if (p.respawn < 1e-7) spawn(p, this.time, this.spawnPoint(p));
+        if (p.respawn < 1e-7) spawn(p, this);
         continue;
       }
       if (p.bot && this.time >= p.thinkAt) {
@@ -364,7 +370,7 @@ export class Match {
 
   snapshot() {
     return {
-      map: this.map, mode: this.mode, limit: this.limit,
+      map: this.map, mode: this.mode, difficulty: this.difficulty, limit: this.limit,
       time: this.time, round: this.round, phase: this.phase, remaining: this.remaining,
       calls: [...this.calls], clock: this.clock, countdown: this.countdown, overtime: this.overtime,
       winner: this.winner, score: [...this.score], finalStandings: this.finalStandings,
@@ -372,6 +378,7 @@ export class Match {
         id: p.id, name: p.name, team: p.team, style: p.style, bot: p.bot, role: p.role,
         x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, weapon: p.weapon,
         hp: p.hp, alive: p.alive, respawn: p.respawn, captures: p.captures, kills: p.kills, deaths: p.deaths,
+        botGraceUntil: p.bot ? undefined : p.botGraceUntil,
         inventory: [...p.inventory], fuel:p.fuel, exhausted:p.exhausted, jet:p.jet, hook:p.hook, hookHeld:p.hookHeld,
         hookReady:p.hookReady, hookUntil:p.hookUntil, wallReady:p.wallReady, jumpAt:p.jumpAt,
         vx: p.vx, vy: p.vy, vz: p.vz, grounded: p.grounded, airJump: p.airJump, airDash: p.airDash,

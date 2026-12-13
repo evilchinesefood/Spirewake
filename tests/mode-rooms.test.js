@@ -43,7 +43,7 @@ test('room owner selects rules, peers pick independent suits, concurrent maps st
     return peer;
   }
   const humans = s => s.players.filter(p => !p.bot);
-  const host = connect('arena1', {name: 'Host', mode: 'dm', map: 'reactor', style: 2});
+  const host = connect('arena1', {name: 'Host', difficulty: 'normal', mode: 'dm', map: 'reactor', style: 2});
   const welcome = once(host, 'message');
   const initial = stateOf(host);
   const first = JSON.parse((await welcome)[0]);
@@ -51,7 +51,7 @@ test('room owner selects rules, peers pick independent suits, concurrent maps st
   const a = await initial;
   assert.equal(a.players[0].style, 2);
   assert.deepEqual([a.map, a.mode, a.limit, a.flags.length, a.score.length], ['reactor', 'dm', 20, 0, 8]);
-  const joining = connect('ARENA1', {name: 'Guest', mode: 'ctf', map: 'spire', style: 1});
+  const joining = connect('ARENA1', {name: 'Guest', difficulty: 'hard', mode: 'ctf', map: 'spire', style: 1});
   const b = await stateOf(joining);
   assert.deepEqual([b.map, b.mode, b.limit], ['reactor', 'dm', 20]);
   const roster = s => humans(s).map(p => [p.id, p.name, p.style]);
@@ -63,7 +63,7 @@ test('room owner selects rules, peers pick independent suits, concurrent maps st
   assert.deepEqual([c.map, c.mode, c.limit, c.flags.length, c.score.length], ['spire', 'tdm', 40, 0, 2]);
   assert.equal(humans(c).length, 1);
   assert.notDeepEqual(c.pickups.map(p => [p.x, p.z]), a.pickups.map(p => [p.x, p.z]));
-  const defaults = await stateOf(connect('ARENA3', {mode: 'other', map: 'other', style: '1.5'}));
+  const defaults = await stateOf(connect('ARENA3', {mode: 'other', difficulty: 'constructor', map: 'other', style: '1.5'}));
   assert.deepEqual([defaults.map, defaults.mode, defaults.limit, defaults.flags.length], ['spire', 'ctf', 3, 2]);
   assert.equal(humans(defaults)[0].style, styleFor(0));
 
@@ -73,5 +73,6 @@ test('room owner selects rules, peers pick independent suits, concurrent maps st
   const d = await stateOf(connect('ARENA1', {name: 'Next', style: 2}));
   assert.deepEqual([d.map, d.mode, d.players[0].style], ['reactor', 'dm', 2]);
   assert.equal(d.players[0].name, 'Next');
+  assert.deepEqual([a, b, c, defaults, d].map(s => s.difficulty), ['normal', 'normal', 'easy', 'easy', 'normal']);
   assert.deepEqual(humans(await stateOf(team)).map(p => p.name), ['Team']);
 });

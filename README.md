@@ -22,7 +22,21 @@ For a separate cloud workspace, check out this repository, use Node 22 or newer,
 
 Double-click **Play.command** to play on this Mac. Keep its Terminal window open while playing. You can also run `npm start` and open [Unreal Quake 2026 on this Mac](http://127.0.0.1:4178/).
 
-Choose **Play now** to start with the current setup. The first visit defaults to Twin Spire and Capture the Flag. **Match setup** lets you choose your name, suit, arena and mode. Your browser remembers the selections. The first player to enter a room sets its arena and rules. Friends can use **Copy invite** or enter your room code. Each friend keeps their own suit. Use **New code** to start another lobby with different rules while friends are still playing.
+Choose **Play now** to start with the current setup. The first visit defaults to Twin Spire and Capture the Flag. **Match setup** lets you choose your name, suit, arena, mode and bot difficulty. Your browser remembers the selections. The first player to enter a room sets its arena and rules. Friends can use **Copy invite** or enter your room code. Each friend keeps their own suit. Use **New code** to start another lobby with different rules while friends are still playing.
+
+## Bot difficulty
+
+Choose **Match setup → Bot difficulty** before starting a room. The lobby and pause menu show the active level. Guests use the host’s choice, even when an older invite lists a different level.
+
+| Level | What to expect | Shield against bots |
+|---|---|---|
+| Easy (default) | More time to react, less precise tracking, fewer jumps and dashes. Two defenders per team slow the opening flag rush. | 2.5 seconds |
+| Normal | Faster tracking and more frequent attacks, with some breathing room between shots. | 1.3 seconds |
+| Hard | The original reaction time, accuracy and aggression. | None |
+
+The shield starts when the countdown ends and renews after each respawn. Firing or taking the enemy flag ends it immediately. Human opponents and arena hazards can still hurt you. On Easy and Normal, bots prefer to split their fire across visible opponents and switch away from rockets at close range. Player health, movement and damage stay the same.
+
+Run `node tools/bot-benchmark.mjs easy`, `normal` or `hard` to compare the same scripted pilot against seven bots. The benchmark covers both arenas and all three modes over six seeds each. It simulates up to a minute of play per match, including respawn time. It measures gameplay and does not render frames.
 
 ## Arena rules
 

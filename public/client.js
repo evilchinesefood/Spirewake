@@ -466,7 +466,7 @@ function receiveState(next) {
   if(freshRound)sceneRound++;
   sceneState={...state,round:sceneRound};
   if(freshRound){
-    configure({map:state.map,mode:state.mode,style:self.style});
+    configure({map:state.map,mode:state.mode,difficulty:state.difficulty??'hard',style:self.style});
     document.body.dataset.match=state.mode;
     $('pilot-badge').src=badge(self);
     $('pilot-badge').alt=styles[self.style];
@@ -600,7 +600,10 @@ function receiveState(next) {
   track.firstElementChild.style.width = Math.min(100, hp) + '%';
   const carrying = state.flags.some(flag => flag.carrier === id);
   const ownFlag = state.flags.find(flag => flag.team === self.team);
-  $('objective').textContent = carrying ? (ownFlag?.state === 'home' ? 'Bring the flag to your stand' : 'Recover your flag to score') : '';
+  const shield = self.botGraceUntil - state.time;
+  const protectedFromBots = self.alive && !state.countdown && shield > 1e-8 && state.players.some(p => p.bot);
+  $('objective').textContent = carrying ? (ownFlag?.state === 'home' ? 'Bring the flag to your stand' : 'Recover your flag to score')
+    : protectedFromBots ? 'Bot shield · ' + (Math.ceil(shield * 10 - 1e-8) / 10).toFixed(1) + 's' : '';
   if (!self.alive) $('respawn-time').textContent = 'Back in ' + Math.max(1, Math.ceil(self.respawn)) + 's';
   showWeapon();
   updatePanels();

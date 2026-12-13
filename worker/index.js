@@ -1,4 +1,5 @@
 import {Match} from '../game/match.js';
+import {difficultyFor} from '../shared/rules.js';
 import {arenaFor} from '../shared/arena.js';
 
 // Each socket can land in a separate isolate. Elect the oldest active link
@@ -76,14 +77,14 @@ export async function join(peer,url,db,ctx){
     const state=JSON.parse(frame);
     if(!(key in state.slots))return false;
     slots=state.slots;applied=state.applied;stepId=state.stepId;
-    match=Object.assign(Object.create(Match.prototype),state.game,{arena:arenaFor(state.game.map)});
+    match=Object.assign(Object.create(Match.prototype),state.game,{arena:arenaFor(state.game.map),difficulty:difficultyFor(state.game.difficulty)});
     for(const p of match.players)if(p.lastFrag==null)p.lastFrag=-Infinity;
     return true;
   }
   function start(rows){
     owner=true;
     last=Date.now();
-    match??=new Match(undefined,{map:args.get('map'),mode:args.get('mode')});
+    match??=new Match(undefined,{map:args.get('map'),mode:args.get('mode'),difficulty:args.get('difficulty')});
     roster(rows);
     sendState();
   }

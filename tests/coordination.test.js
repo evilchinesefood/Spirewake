@@ -97,12 +97,13 @@ test('isolated workers share pilots, host rules and a continuous match after the
     const {state}=packet;
     assert.equal(state.map,'reactor');
     assert.equal(state.mode,'dm');
+    assert.equal(state.difficulty,'normal');
     assert.equal(state.players.length,8);
     for(const [id,,style] of expected)assert.equal(state.players.find(p=>p.id===id).style,style);
     return state;
   }
-  const a=await connect(join,'map=reactor&mode=dm&style=2&name=Vulcan');
-  const b=await connect(guest.join,'map=spire&mode=ctf&style=1&name=Echo');
+  const a=await connect(join,'map=reactor&mode=dm&style=2&difficulty=normal&name=Vulcan');
+  const b=await connect(guest.join,'map=spire&mode=ctf&style=1&difficulty=hard&name=Echo');
   assert.notEqual(a.id,b.id);
   const echo=[b.id,'Echo',1];
   const both=[[a.id,'Vulcan',2],echo];

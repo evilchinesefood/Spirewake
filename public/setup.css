@@ -4,19 +4,27 @@
 #profile-style{padding-left:.85em;border-left:1px solid var(--line);color:var(--amber);font:700 .97em var(--type);text-transform:uppercase;letter-spacing:.1em}
 #profile svg:last-child{margin-left:.15em}
 #arena-first{font:inherit}
-#pause .kicker{gap:.52em;letter-spacing:.08em;white-space:nowrap}
+#lobby .subtitle{gap:.6em;letter-spacing:.095em;white-space:nowrap}
+#lobby-difficulty{color:var(--amber)}
+#pause .kicker{gap:.52em;letter-spacing:.08em;white-space:nowrap;width:max-content}
 #pause-style{color:var(--ink)}
 body[data-arena=reactor][data-screen=lobby] #backdrop{
   background:linear-gradient(0deg,#050608e8,transparent 30% 80%,#05060855),linear-gradient(90deg,#060607e6,transparent 75%),url(art/baked/map-reactor.webp) 62% center/cover no-repeat #09090a;
 }
 body[data-page=setup] #backdrop::after{background:linear-gradient(105deg,#060708fa 10%,#080809cc 55%,#1111148a)}
 #setup{width:min(100%,80em);margin-inline:auto}
-#join-form{--field:clamp(2.65em,5.65vh,3.15em);--art:clamp(7em,min(24vh,14vw),13em);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:min(4vw,4.6em);row-gap:1.45em}
+#setup h2{margin:.15em 0 .24em}
+#setup .back{float:right;margin-top:.42em}
+#join-form{--field:clamp(2.65em,5.65vh,3.15em);--art:clamp(7em,min(24vh,14vw),13em);--gutter:min(4vw,4.6em);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--gutter);row-gap:1.15em}
 #setup .group{font-size:1em;margin:1.05em 0 .46em}
 #setup .group:first-child{margin-top:0}
 #setup .group::after{content:"";height:1px;flex:1;background:var(--line)}
 #setup input{height:var(--field);background:#18181bf5}
-#setup .pair{margin:1.76em 0 0;align-self:start}
+.start-panel{display:grid;align-content:start}
+.room-panel:not([hidden]) + .start-panel{grid-column:1/-1}
+#bot-note{display:contents}
+#bot-note p{grid-row:3}
+#setup .pair{margin:0;gap:var(--gutter)}
 #setup .pair .action{height:var(--field);font-size:1em}
 #setup .pair span{font-size:1.16em}
 #setup .pair .action:not(.current){background:linear-gradient(95deg,#353336,#232326ed)}
@@ -44,13 +52,13 @@ body[data-page=setup] #backdrop::after{background:linear-gradient(105deg,#060708
 .choices button:is(:hover,:focus-visible,.pad-focus)::before{border-color:var(--ink)}
 .choices button:is(:focus-visible,.pad-focus){outline-color:var(--ink)}
 #mode-choices{grid-template-columns:1fr .86fr 1.08fr}
-#mode-choices button{height:var(--field);place-items:center;background:#28272aef}
-#mode-choices button::after{display:none}
-#mode-choices button span{font-size:1.05em;margin:.2em .4em;line-height:1.05;letter-spacing:.025em}
-#mode-choices button[aria-pressed=true]{background:linear-gradient(105deg,#573018,#362115)}
-#mode-choices button:hover{background:#553c2c}
+:is(#mode-choices,#difficulty-choices) button{height:var(--field);place-items:center;background:#28272aef}
+:is(#mode-choices,#difficulty-choices) button::after{display:none}
+:is(#mode-choices,#difficulty-choices) button span{font-size:1.05em;margin:.2em .4em;line-height:1.05;letter-spacing:.025em}
+:is(#mode-choices,#difficulty-choices) button[aria-pressed=true]{background:linear-gradient(105deg,#573018,#362115)}
+:is(#mode-choices,#difficulty-choices) button:hover{background:#553c2c}
 @media(max-width:970px){
-  #join-form{column-gap:2.8vw}
+  #join-form{--gutter:2.8vw}
   .choices{gap:.48em}
   .choices button span{font-size:1.19em}
   #mode-choices button span{font-size:.96em;margin:.2em .24em}
@@ -60,7 +68,6 @@ body[data-page=setup] #backdrop::after{background:linear-gradient(105deg,#060708
 @media(max-height:720px){
   #setup .group{margin:.72em 0 .35em}
   #join-form{--art:clamp(6.5em,min(21vh,16vw),11em);row-gap:1em}
-  #setup .pair{margin-top:1.65em}
 }
 @media(max-height:610px){
   #join-form{--field:2.45em;row-gap:.72em}
@@ -68,8 +75,7 @@ body[data-page=setup] #backdrop::after{background:linear-gradient(105deg,#060708
   #setup .setup-note,#setup #room-hint{font-size:.88em}
 }
 @media(max-height:480px){
-  #setup h2{margin:.15em 0 .24em}
-  #join-form{--art:clamp(5.75em,20.5vh,7em);row-gap:.5em}
+  #join-form{--art:clamp(4.9em,17vh,7em);row-gap:.5em}
 }
 @media(max-width:860px){
   #setup .pair .action::before,#setup .pair .action .icon:last-child{display:none}
@@ -79,35 +85,36 @@ body[data-page=setup] #backdrop::after{background:linear-gradient(105deg,#060708
 @media(max-width:750px) and (min-height:481px){
   body[data-page=setup] #shell{gap:.55em;padding-block:1.6vh}
   body[data-page=setup] footer{padding-top:.54em}
-  #setup .back{float:right;margin-top:.42em}
   #setup .pilot-panel{position:relative}
   #setup .pilot-panel .setup-note{position:absolute;right:0;bottom:calc(var(--art) + .44em);font-size:.81em;color:#cecac4;background:#101010;padding-left:.72em}
-  #join-form{--art:min(15.4vh,31vw);--field:2.55em;grid-template-columns:minmax(0,1fr);row-gap:.68em}
+  #join-form{--art:min(13.5vh,31vw);--field:2.55em;grid-template-columns:minmax(0,1fr);row-gap:.68em}
   #setup{width:min(100%,34em)}
   #setup .group{margin:.65em 0 .28em;font-size:.9em}
-  #setup .pair{margin-top:0}
+  #setup .pair{gap:.64em}
   #setup .setup-note,#setup #room-hint{font-size:.86em;margin-top:.34em}
   #setup h2{margin:.15em 0 .28em}
   #mode-choices button span{font-size:.96em}
   #setup .pair .action{height:2.65em}
 }
 @media(max-width:750px) and (max-height:760px) and (min-height:481px){
-  #join-form{--art:min(13vh,31vw);--field:2.45em;row-gap:.55em}
+  #join-form{--art:min(11.25vh,31vw);--field:2.45em;row-gap:.48em}
   #setup .group{margin-top:.5em}
   #setup .setup-note,#setup #room-hint{font-size:.8em}
   #setup h2{font-size:2.32em}
 }
 @media(max-width:750px) and (max-height:660px) and (min-height:481px){
-  #join-form{row-gap:.35em}
-  #setup .pair .action{height:2.4em}
-  #setup .group{margin-top:.38em}
+  #join-form{--art:10vh;--field:2.15em;row-gap:.28em}
+  #setup .pair .action{height:2.25em}
+  #setup .group{margin:.32em 0 .18em}
+  #setup .setup-note,#setup #room-hint{margin-top:.16em}
+  #setup h2{margin:.06em 0 .16em}
 }
 @media(max-width:580px){
   #profile{gap:.42em;padding-right:.55em}
   #profile-style{font-size:.88em;padding-left:.6em}
-  #lobby .subtitle{gap:.52em;letter-spacing:.15em}
+  #lobby .subtitle{gap:.48em;letter-spacing:.08em}
   body[data-arena=reactor] #lobby h1{font-size:min(17vw,90px)}
-  #pause .kicker{font-size:.85em}
+  #pause .kicker{gap:.38em;font-size:clamp(.69em,3.35vw,.88em);letter-spacing:.055em}
 }
 @media(max-width:390px){
   #profile span{max-width:6ch}

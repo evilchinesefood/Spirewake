@@ -13,7 +13,7 @@ test('dedicated bot worker starts, simulates and accepts commands in each arena 
     const packets=[];
     const self={postMessage:s=>packets.push(JSON.parse(s))};
     setup.default(self,{now:()=>now},cb=>{advance=cb;});
-    self.onmessage({data:'?room=PRACTICE&map='+map+'&mode='+mode+'&style=2&name=Pilot'});
+    self.onmessage({data:'?room=PRACTICE&map='+map+'&mode='+mode+'&style=2&difficulty=hard&name=Pilot'});
     assert.equal(packets[0].type,'welcome');
     const {id}=packets[0];
     const tick=()=>{now+=17;advance();};
@@ -26,6 +26,7 @@ test('dedicated bot worker starts, simulates and accepts commands in each arena 
     assert.equal(s.players.length,8);
     assert.equal(s.map,map);
     assert.equal(s.mode,mode);
+    assert.equal(s.difficulty,'hard');
     assert.equal(s.countdown,0);
   }
 });
