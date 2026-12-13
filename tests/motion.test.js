@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {Match} from '../game/match.js';
 import {newRig,pose} from '../public/art/motion.js';
+import {Vector3} from 'three';
 import {frames,styleFor,suitMeshes} from '../public/art/suits.js';
 
 function scene(id,spawn={}){
@@ -137,6 +138,28 @@ test('hands move first, the shoulder follows and all five firing actions recover
   }
   assert.ok(shots.orb.kick>shots.beam.kick&&shots.beam.twist*shots.orb.twist<0);
   assert.ok(shots.salvo.kick>shots.rocket.kick);
+});
+
+test('the carried model tracks each shot independently of the running and dashing torso',()=>{
+  for(const id of [4,5,6])for(const [kind,weapon,alt] of [['beam',2,false],['orb',2,true],['sniper',1,false],['rocket',3,false],['salvo',3,true]]){
+    const {match,r,p,tick}=scene(id,{weapon});
+    for(let i=0;i<8;i++)tick({forward:1,strafe:.34,dodge:i===4?'dash':null});
+    tick({yaw:.32,pitch:.23,fire:!alt,alt,forward:1});
+    const event=match.effects.find(e=>e.owner===id&&e.kind===kind);
+    assert.ok(event&&r.dash>.6,kind);
+    const {gun}=r.joints;
+    const facing=new Vector3(0,0,-1).transformDirection(gun.matrixWorld);
+    const dir=(kind==='beam'||kind==='sniper')
+      ?new Vector3(event.ex,event.ey,event.ez).sub(gun.getWorldPosition(new Vector3())).normalize()
+      :new Vector3(-Math.sin(p.yaw)*Math.cos(p.pitch),Math.sin(p.pitch),-Math.cos(p.yaw)*Math.cos(p.pitch));
+    assert.ok(facing.angleTo(dir)<.001,kind+' '+id+' firing angle '+facing.angleTo(dir));
+    // Turning after release must not generate another burst or redirect it.
+    tick({yaw:.4,pitch:.3});
+    assert.ok(r.shotTime>0 && r.shotTime<.035);
+    if(alt||weapon===3){
+      assert.ok(new Vector3(0,0,-1).transformDirection(gun.matrixWorld).angleTo(dir)<.001);
+    }
+  }
 });
 
 test('the support palm follows its mount through recoil, strafe, jump and weapon draws',()=>{

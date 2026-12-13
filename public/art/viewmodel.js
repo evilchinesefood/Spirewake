@@ -83,7 +83,8 @@ export function viewmodel(){
     wasAlive=alive;
     if(fresh){
       shot=event.kind;
-      age=.014;
+      // The first visible flash uses the exact pose that preceded the shot.
+      age=0;
     }else age+=dt;
     if(shot&&age>=actions[shot].cycle)shot=null;
 
@@ -109,8 +110,9 @@ export function firingPose(pose,kind,age,reduced=false){
   // Axial travel precedes the wrist turning. A slower independent stroke
   // drives the articulated parts and visible recharge on the weapon.
   pose.back=impulse(travel)*shot.back*motion;
-  pose.lift=impulse(travel*.78)*shot.lift*motion;
-  pose.roll=impulse(travel*.65)*shot.twist*motion;
+  const follow=Math.max(0,age-.035)/shot.peak;
+  pose.lift=impulse(follow*.78)*shot.lift*motion;
+  pose.roll=impulse(follow*.65)*shot.twist*motion;
   pose.slide=smooth(travel*1.5)*(1-smooth((t-.17)/.6))*motion;
   if(shot.gun===3&&!reduced){
     // Each eighth-turn ends on matching grooves. Continue in the same

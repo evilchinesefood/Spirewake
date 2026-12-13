@@ -19,21 +19,7 @@ function assemble(group) {
   return batch(group,armor,1.23);
 }
 
-export const muzzleZ=[0,-1.04,-.86,-.74];
-// Place the flash in the visible plume past the casing. The wider kits
-// need extra clearance in the hand camera. World models use the actual tip.
-export const handFlash=[null,[0,.01,-1.19],[0,.054,-1.156],[0,.071,-1.305]];
 const accents=[0,0xffbc52,cyan,0xff5825];
-
-// Both the live hand camera and the Fast art exporter start at this pose.
-export function presentKit(item,pose){
-  const {back=0,roll=0,lift=0,drop=0,offsetX=0,offsetY=0,bank=0}=pose;
-  item.position.set(.216+offsetX*.79+roll*.015+drop*.07,
-    -.222-drop*.38-offsetY*.76,-.474+back*.072);
-  item.rotation.set(.082+lift*.136-drop*.52,.208+roll*.034,
-    -.067-bank+roll*.102+drop*.34);
-  item.scale.setScalar(.55);
-}
 
 // Recessed hardware, cable loops and an offset spine keep the three profiles
 // identifiable in the corner of the screen as well as on a pickup cradle.

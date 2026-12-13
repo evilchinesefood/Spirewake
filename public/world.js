@@ -12,7 +12,8 @@ import {arenaFor} from '../shared/arena.js';
 import {buildArena} from './art/arena.js';
 import {buildSpace} from './art/space.js';
 import {makePilot,animatePilot,releasePilot} from './art/pilots.js';
-import {createFlag, waveFlag, heldWeapon, hands, muzzleZ, handFlash, presentKit} from './art/figures.js';
+import {createFlag, waveFlag, heldWeapon, hands} from './art/figures.js';
+import {handFov,muzzleZ,carriedScale,handFlash,presentKit} from './art/hand-rig.js';
 import {mesh, finish, glow, teamColors, seeded} from './art/mesh.js';
 
 const ico = new T.IcosahedronGeometry(1,0);
@@ -186,7 +187,7 @@ export async function createWorld(canvas,map='spire') {
   const post=postProcess(renderer,!!industrial);
   const camera=new T.PerspectiveCamera(75,1,.08,950);
   camera.rotation.order='YXZ';
-  const handScene=new T.Scene(), handCam=new T.PerspectiveCamera(57,1,.02,3);
+  const handScene=new T.Scene(), handCam=new T.PerspectiveCamera(handFov,1,.02,3);
   const lightsFX=lighting(scene,handScene,camera);
   const rail=skyrail(arena,scene,lightsFX,layout);
   const muzzleFX=barrelParticles(scene),freshShots=discharges();
@@ -333,7 +334,7 @@ export async function createWorld(canvas,map='spire') {
       }else{
         const soldier=soldiers.get(event.owner);
         if(!soldier?.group.visible)continue;
-        soldier.joints.gun.localToWorld(tip.set(0,.028,muzzleZ[soldier.weapon]*.71));
+        soldier.joints.gun.localToWorld(tip.set(0,0,muzzleZ[soldier.weapon]*carriedScale));
         if(camera.position.distanceToSquared(tip)>45*45)continue;
       }
       if(event.kind==='beam'||event.kind==='sniper') {
@@ -396,7 +397,7 @@ export async function createWorld(canvas,map='spire') {
       const effect=createEffect(e);
       if(effect.ray&&e.owner!==localId){
         const model=soldiers.get(e.owner);
-        model.joints.gun.localToWorld(effect.start.set(0,.028,muzzleZ[model.weapon]*.71));
+        model.joints.gun.localToWorld(effect.start.set(0,0,muzzleZ[model.weapon]*carriedScale));
       }
       effects.set(e.id,effect);scene.add(effect.group);
     }

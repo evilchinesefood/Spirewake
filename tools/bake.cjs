@@ -23,7 +23,8 @@ const fs=require('node:fs');
     const {lights}=await import('/world.js');
     const {buildSpace}=await import('/art/space.js');
     const {tower,asteroid,route}=await import('/art/arena.js');
-    const {weapon,hands,medkit,presentKit,heldWeapon,handFlash}=await import('/art/figures.js');
+    const {weapon,hands,medkit,heldWeapon}=await import('/art/figures.js');
+    const {handFov,presentKit,handFlash}=await import('/art/hand-rig.js');
     const {loads}=await import('/art/foundry.js');
     await Promise.all(loads);
     const renderer=new T.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true});
@@ -51,10 +52,9 @@ const fs=require('node:fs');
     lights(scene,true);
     scene.environment=env;
     const held=new T.Group();
-    presentKit(held,{});
     scene.add(held);
     held.add(hands());
-    const lens=new T.PerspectiveCamera(57,16/9,.02,3);
+    const lens=new T.PerspectiveCamera(handFov,16/9,.02,3);
     // Retain a guard band below and to the right. Rotating the kit when
     // sprinting must never reveal the lower edge of a texture.
     const height=1080, width=1920, cols=4, rows=3, frames=cols*rows;
@@ -68,18 +68,20 @@ const fs=require('node:fs');
     if(!subset||subset.includes('kit')||subset.includes('actions')){
       renderer.setSize(w,h);
       lens.setViewOffset(width,height,x0,y0,w,h);
-      const project=(object,x,y,z)=>{
+      const project=(object,x,y,z,precision=1)=>{
         const p=new T.Vector3(x,y,z).applyMatrix4(object.matrixWorld).project(lens);
-        return [Math.round((p.x+1)*w*.5),Math.round((1-p.y)*h*.5)];
+        return [Math.round((p.x+1)*w*.5*precision)/precision,Math.round((1-p.y)*h*.5*precision)/precision];
       };
       for(let i=1;i<=3;i++){
+        presentKit(held,{gun:i});
         const gun=heldWeapon(i),moving=gun.slide;
         held.add(gun);
         gun.cycle({slide:0,charge:1,flash:0});
         moving.visible=false;
         renderer.render(scene,lens);
         await saveFrame('gun'+i);
-        const tip=project(held,...handFlash[i]);
+        const tip=project(held,...handFlash[i],1000);
+        const rear=project(held,0,handFlash[i][1],0,1000);
         const meter=i===1?[]:Array.from({length:i===2?7:3},(_,n)=>{
           // Cover the top and forward lip of each lamp, projected separately.
           // Perspective changes the outline and size down the length of the kit.
@@ -124,7 +126,7 @@ const fs=require('node:fs');
         const strip=canvasFor(cols*pw,rows*ph),g=strip.getContext('2d');
         pieces.forEach((part,n)=>g.drawImage(part,left,top,pw,ph,(n%cols)*pw,Math.floor(n/cols)*ph,pw,ph));
         await save('cycle'+i,strip.toDataURL('image/webp',.925));
-        data.guns.push({tip,region:[left,top,pw,ph],meter,centers});
+        data.guns.push({tip,rear,region:[left,top,pw,ph],meter,centers});
         held.remove(gun);
       }
       await saveLayout(data);

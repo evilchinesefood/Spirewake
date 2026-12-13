@@ -2,7 +2,8 @@ import * as T from 'three';
 import {steelMaterial} from './foundry.js';
 import {firingPose} from './viewmodel.js';
 import {glow} from './mesh.js';
-import {weapon,heldWeapon,muzzleZ} from './figures.js';
+import {weapon,heldWeapon} from './figures.js';
+import {muzzleZ,handFlash,carriedScale} from './hand-rig.js';
 import {newRig,pose} from './motion.js';
 import {suitMeshes,detailBand} from './suits.js';
 
@@ -31,8 +32,7 @@ export function carriedWeapon(slot,level=1){
       item.add(mesh);
     }
     // Keep the flash and tracer origins fixed through the mesh change.
-    item.position.y=.028;
-    item.scale.z=-muzzleZ[slot]*.71/(slot===1?.82:.699);
+    item.scale.z=-muzzleZ[slot]*carriedScale/(slot===1?.82:.699);
     smallWeapons.set(key,item);
   }
   return smallWeapons.get(key).clone();
@@ -153,7 +153,10 @@ export function animatePilot(model,p,state,dt,eye,pixelsPerRadian){
     let item=model.equipment.get(key);
     if(!item){
       item=band===2?heldWeapon(model.weapon):band===1?weapon(model.weapon,true):carriedWeapon(model.weapon);
-      if(band)item.scale.setScalar(.71);
+      if(band){
+        item.scale.setScalar(carriedScale);
+        item.position.y=-handFlash[model.weapon][1]*carriedScale;
+      }
       item.traverse(o=>{if(o.material?.isMeshStandardMaterial)o.receiveShadow=true;});
       model.equipment.set(key,item);
     }
@@ -168,7 +171,7 @@ export function animatePilot(model,p,state,dt,eye,pixelsPerRadian){
   model.layers[0].material.emissive.setRGB(hit*.62,hit*.18,hit*.045);
   model.spark.visible=model.flash;
   if(model.flash){
-    model.spark.position.set(0,.028,muzzleZ[model.weapon]*.71);
+    model.spark.position.set(0,0,muzzleZ[model.weapon]*carriedScale);
     const violet=model.weapon===1||model.shotKind==='orb';
     model.spark.material.color.set(violet?0xd98aff:model.weapon===2?0x4ef4ff:0xff8634);
     model.spark.material.opacity=1-model.shotTime/.086;

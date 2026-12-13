@@ -7,7 +7,7 @@ This inventory covers the graphics passes since `fc5e28b`. All new meshes were b
 | Status | Asset | Implementation |
 |---|---|---|
 | Created | Three revised armor sets, nine portraits and badges | Original armor geometry, material details and portraits from the [character inventory](CHARACTERS.md) |
-| Created | Five firing actions and weapon transitions | `public/art/viewmodel.js` drives the first-person poses. `motion.js` animates the pilot’s grip, arms and shoulders. `hand-light.js` draws the charge indicators and `figures.js` animates the High models. |
+| Created | Five firing actions and weapon transitions | `public/art/viewmodel.js` drives the first-person timing. `hand-rig.js` aligns the model and the flash in both renderers. `motion.js` stabilizes the grip as the pilot leans. `hand-light.js` draws the charge indicators and `figures.js` animates the High models. |
 | Created | Deck lighting, panel seams and underside fixtures | `public/art/lane-light.js`, `course.js` and `reactor-fast.js` paint the deck and platform surfaces at load time using existing materials. |
 | Created | Bloom, edge smoothing, lamp and haze effects | Original shaders in `public/art/post.js` and `arena.js`, plus software shading in `raster.js` |
 
@@ -51,7 +51,7 @@ All paths below are relative to `public/art/` unless otherwise indicated. “Cre
 | Created | Rocket Launcher with ribbed housing, heat bands, inset vents and copper tubing | `figures.js`, `baked/gun3.webp`, `baked/drop3.webp` |
 | Created | Sniper Rifle with scalloped optic, lens markings, gold collars and recessed hardware | `figures.js`, `baked/gun1.webp`, `baked/drop1.webp` |
 | Created | First-person glove with armored knuckles, wrist guard and cuff | `figures.js`, included in the three 1188×756 weapon crops from a 1920×1080 camera |
-| Created | Twelve poses each for the moving optic, charge rails and rotating housing | `baked/cycle1.webp`, `baked/cycle2.webp`, `baked/cycle3.webp`. The projection data in `baked/kit-layout.js` aligns the flash, lens and charge lights. `tools/bake.cjs` exports these from the 3D models |
+| Created | Twelve poses each for the moving optic, charge rails and rotating housing | `baked/cycle1.webp`, `baked/cycle2.webp`, `baked/cycle3.webp`. The projection data in `baked/kit-layout.js` includes two centerline points per model plus the lens and charge lights. `tools/bake.cjs` exports these from the 3D models |
 | Created | Twin Spire gantries and engine grilles, surface reflections and team lights | `gantry.js`, `plating.js`, `baked/gantry0.webp`, `baked/gantry1.webp`, `baked/dynamo.webp` |
 | Created | Heat exchanger fans and stenciled Reactor freight cases | `baked/exchanger.webp`, `baked/cargo.webp`. These and the gantry panels use the scans above and the included [Barlow fonts](public/fonts/OFL.txt) under SIL OFL 1.1. See `tools/panels.cjs` |
 | Created | Planet rings, storm bands and lit debris in the six 768×768 sky views | `space.js`, `baked/sky0.webp` through `baked/sky5.webp` via `tools/bake.cjs` |

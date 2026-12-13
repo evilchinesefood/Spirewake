@@ -1,20 +1,31 @@
+import {Object3D,Vector3} from 'three';
 import {seeded} from './random.js';
-
+import {handFlash,handFov,presentKit} from './hand-rig.js';
 import {kitLayout} from './baked/kit-layout.js';
 
-// Use the same projected discharge point as the underlying 3D art.
-// The crop begins at (-.1,-.1) relative to the center of the viewport.
-const tips=kitLayout.guns.map(g=>g&&g.tip.map(p=>p/kitLayout.height-.1));
-export function muzzle(gun,sway,kick,lift=0,roll=0,drop=0,vertical=Math.abs(sway),bank=0){
-  const [x,y]=tips[gun];
-  // A pull toward the shoulder grows the silhouette. Pitch follows a
-  // little later, so the muzzle traces an arc instead of a diagonal line.
-  const angle=lift*.151-kick*.028+roll*.037-drop*.31+bank;
-  const scale=1+Math.max(0,kick)*.092;
+// Two points on the baked image define its projected axis. Reproject the
+// same pair with the High pose each frame, then fit a rigid rotation and
+// uniform scale. The CSS pivot is the reticle, 10vh inside the crop.
+const references=kitLayout.guns.map(g=>{
+  if(!g)return null;
+  const [x,y]=g.tip.map(k=>k/kitLayout.height-.1);
+  const [u,v]=g.rear.map(k=>k/kitLayout.height-.1);
+  return {x,y,length:Math.hypot(u-x,v-y),angle:Math.atan2(v-y,u-x)};
+});
+const hand=new Object3D(),front=new Vector3(),rear=new Vector3();
+const focal=.5/Math.tan(handFov*Math.PI/360);
+export function muzzle(pose){
+  const ref=references[pose.gun],point=handFlash[pose.gun];
+  presentKit(hand,pose);
+  hand.updateMatrix();
+  front.fromArray(point).applyMatrix4(hand.matrix);
+  rear.set(0,point[1],0).applyMatrix4(hand.matrix);
+  const x=-front.x*focal/front.z,y=front.y*focal/front.z;
+  const u=-rear.x*focal/rear.z-x,v=rear.y*focal/rear.z-y;
+  const angle=Math.atan2(v,u)-ref.angle,scale=Math.hypot(u,v)/ref.length;
   const c=Math.cos(angle)*scale,s=Math.sin(angle)*scale;
-  const dx=sway+roll*.018+drop*.072;
-  const dy=vertical+Math.max(0,kick)*.066+drop*.405;
-  return {x:.46+dx+(x-.46)*c-(y-.48)*s,y:.48+dy+(x-.46)*s+(y-.48)*c,
+  const dx=x-ref.x*c+ref.y*s,dy=y-ref.x*s-ref.y*c;
+  return {x,y,
     transform:'translate3d('+dx*100+'vh,'+dy*100+'vh,0) rotate('+angle+'rad) scale('+scale+')'};
 }
 
@@ -98,7 +109,7 @@ export function barrelEffects(){
         // Taper each vent separately for the triple discharge.
         const spread=kind==='salvo'?.52:0;
         for(let j=spread?-1:0;j<=(spread?1:0);j++){
-          const a=-2.09+j*spread;
+          const a=Math.atan2(-y,-x)+j*spread;
           const length=(sniper?93:84)*(.61+hot*.39);
           const extent=sniper?3.5:kind==='salvo'?12:24;
           ctx.save();ctx.translate(x,y);ctx.rotate(a);

@@ -91,7 +91,7 @@ Follow the lit edges around the central gap. Shift dashes in the direction of yo
 
 Right-click with the shock rifle to send out an orb, then fire a beam through it for an area blast. The rocket launcher's alternate shot spreads three smaller rockets across a lane and takes longer to recover. Blasts push pilots, including the shooter. An elimination restores 25 HP to a living attacker, up to 100 HP.
 
-Each shot moves the first-person model while the reticle stays on the aim point. The Shock Rifle beam snaps back quickly and the orb rolls to the side. The Rocket Launcher braces for a heavier salvo, and the Sniper Rifle slides back before settling. Charge lights show recovery. Firing during a weapon change interrupts the draw animation as soon as the server confirms the shot.
+The barrel and flash line up with the crosshair on the release frame. The model kicks back first and begins to lift and roll 35 ms later. The Shock Rifle beam snaps back quickly and the orb rolls to the side. The Rocket Launcher braces for a heavier salvo, and the Sniper Rifle slides back before settling. Charge lights show recovery. Firing during a weapon change interrupts the draw animation as soon as the server confirms the shot.
 
 **Reduce motion** limits camera roll, dash effects, recoil and menu transitions. Firing still produces a subdued flash.
 
@@ -155,6 +155,8 @@ To run a repeatable live benchmark, start the server, install Playwright with `n
 For sustained crossfire, run `node tools/firefight.cjs` with the same options. This starts a local test room with seven scripted players and the regular client, simulation, damage rules and network cadence. The combatants start close together with all weapons. The report includes projectiles, visible opponents, firing events, browser frame times and buffer sizes. Use `SECONDS_TO_TEST=30` to sample thirty seconds. Check the lowest full second and slow frames as well as the average FPS.
 
 For a paired CPU comparison, run a reference checkout on port 4191 and the current checkout on 4178. Run `REPORT=/tmp/paired.json node tools/compare-render.cjs`. Override the local addresses with `REFERENCE` and `ORIGIN` as needed. The tool alternates the two Fast renderers on the same camera path and match snapshots, with 180 warm-up frames followed by 720 measured frames per map at 478 × 269. Draw timings exclude loading, simulation and browser compositing. Use the live tests above to measure FPS.
+
+Run `node tools/aim-check.cjs` against the local server to check firing alignment. It measures the Fast artwork, flash canvas and HUD crosshair on the release frame of all five firing modes at four viewport sizes, with both motion settings. The unit tests also check the 3D model projection, recoil timing and other players’ poses.
 
 The pre-rendered artwork ships with the game. To rebuild the updated images, start the server, install Playwright as above and run the following in another terminal.
 

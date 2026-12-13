@@ -58,9 +58,22 @@ function actionLayer(gun,sheet){
   }};
 }
 
+// Size the small overlay from the exported markings. A different hand
+// angle can otherwise cut off a charge lamp or the moving lens outline.
+const areas=kitLayout.guns.map(gun=>{
+  if(!gun)return null;
+  const points=gun.meter.flat();
+  for(const [x,y,right] of gun.centers){
+    const radius=(right-x)*1.1;
+    points.push([x-radius,y-radius],[x+radius,y+radius]);
+  }
+  const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);
+  const x=Math.floor(Math.min(...xs))-3,y=Math.floor(Math.min(...ys))-3;
+  return [x,y,Math.ceil(Math.max(...xs))-x+3,Math.ceil(Math.max(...ys))-y+3];
+});
+
 function indicator(display){
   const ctx=display.getContext('2d');
-  const areas=[null,[635,351,258,245],[491,336,240,98],[432,184,151,59]];
   let last=-1,weapon=0,stop=-1,sized=0;
   return (gun,progress,frame)=>{
     const level=Math.round(progress*36);

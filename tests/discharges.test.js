@@ -6,6 +6,8 @@ import {Match} from '../game/match.js';
 import {discharges} from '../public/art/discharges.js';
 import {barrelParticles} from '../public/art/high-particles.js';
 import {muzzle} from '../public/art/bore.js';
+import {handFov,handFlash,muzzleZ,presentKit} from '../public/art/hand-rig.js';
+import {kitLayout} from '../public/art/baked/kit-layout.js';
 
 test('each firing mode gives one burst across repeated simulation and display samples',()=>{
   for(const [kind,weapon,alt] of [['sniper',1,false],['beam',2,false],['orb',2,true],['rocket',3,false],['salvo',3,true]]){
@@ -37,12 +39,55 @@ test('crossfire emits for every shooter, ignoring hits and explosions, and reset
   assert.deepEqual(run(2,4),[0,2,6]);
 });
 
-test('Fast gun tips track viewmodel sway and recoil',()=>{
-  for(let gun=1;gun<=3;gun++){
-    const base=muzzle(gun,0,0),kick=muzzle(gun,0,1),sway=muzzle(gun,-.01,0);
-    assert.ok(kick.y>base.y+.04&&kick.x<base.x);
-    assert.ok(Math.abs(sway.x-base.x+.01)<1e-6);
-    assert.ok(Math.abs(sway.y-base.y-.01)<1e-6);
+const modes=[['sniper',1],['beam',2],['orb',2],['rocket',3],['salvo',3]];
+
+test('a shot leaves from the ready pose, then kicks back and rises without a downward dip',()=>{
+  for(const [kind,weapon] of modes){
+    const animate=viewmodel(),body={weapon,grounded:true,alive:true};
+    const state={round:2,time:1,phase:'playing'};
+    const tick=(dt,shot)=>({...animate(state,body,{},shot,dt)});
+    const rest=muzzle(tick(.016)),start=tick(.016,{kind});
+    assert.deepEqual(muzzle(start),rest,kind);
+    const next=tick(.02);
+    assert.ok(next.back>0 && next.lift===0);
+    assert.ok(muzzle(next).y<=rest.y,kind);
+    const lifted=tick(.045);
+    assert.ok(lifted.lift>0 && muzzle(lifted).y<rest.y,kind);
+  }
+});
+
+test('the High model and the transformed Fast artwork both point through the flash and reticle',()=>{
+  const hand=new T.Group();
+  const cam=new T.PerspectiveCamera(handFov,16/9,.02,3);
+  // Screen coordinates relative to the reticle, at a 1080 pixel height.
+  const h=kitLayout.height;
+  const project=(y,z)=>{
+    const p=new T.Vector3(0,y,z).applyMatrix4(hand.matrix).project(cam);
+    return new T.Vector2(p.x*h*cam.aspect*.5,-p.y*h*.5);
+  };
+  for(const [kind,weapon] of modes)for(const rate of [30,60,144]){
+    const animate=viewmodel(),body={weapon,alive:true,vx:13,vy:-12,vz:-6,grounded:false,dodgeUntil:.12};
+    const state={round:2,phase:'playing'};
+    const {tip,rear}=kitLayout.guns[weapon];
+    for(let i=0;i<=rate*.4;i++){
+      state.time=i/rate;
+      if(i===3){body.vy=0;body.grounded=true;}
+      const pose=animate(state,body,{yaw:state.time*1.7,pitch:state.time},i===4?{kind}:null,1/rate);
+      presentKit(hand,pose);hand.updateMatrix();
+      // Use the actual centers of the rings in figures.js, independent of
+      // the flash location and the baked projection metadata.
+      const y=[0,.01,.023,.046][weapon],front=project(y,muzzleZ[weapon]);
+      const base=project(y,0),axis=base.clone().sub(front).normalize();
+      const fx=muzzle(pose),burst=new T.Vector2(fx.x*h,fx.y*h);
+      assert.ok(Math.abs(axis.cross(front))<.001,kind);
+      assert.ok(Math.abs(axis.cross(burst))<.001,kind);
+      assert.ok(burst.dot(axis)>0 && burst.length()<front.length(),kind);
+      const [,dx,dy,a,s]=fx.transform.match(/^translate3d\((.+)vh,(.+)vh,0\) rotate\((.+)rad\) scale\((.+)\)$/).map(Number);
+      const apply=([x,y])=>new T.Vector2(x-.1*h,y-.1*h).rotateAround(new T.Vector2(),a)
+        .multiplyScalar(s).add(new T.Vector2(dx*h/100,dy*h/100));
+      assert.ok(apply(tip).distanceTo(burst)<.002,kind);
+      assert.ok(apply(rear).distanceTo(base)<.002,kind);
+    }
   }
 });
 
@@ -77,7 +122,7 @@ test('individual shot rhythms settle by the next legal shot at any render rate',
       const event={kind};
       const start=animate(state,me,view,event,1/rate);
       assert.equal(start.trigger,event);
-      assert.ok(start.flash>.8&&start.back>0&&start.lift>0);
+      assert.ok(start.flash>.8&&!start.back&&!start.lift);
       let sampled;
       for(let i=0;i<rate/10;i++){
         const next=animate(state,me,view,null,1/rate);
@@ -115,7 +160,8 @@ test('switches lower and raise both models and a confirmed shot interrupts the d
   assert.equal(stale.trigger,null);
   const blast=tick(.01,{kind:'salvo'});
   assert.equal(blast.gun,3);
-  assert.ok(blast.back&&blast.flash&&!blast.drop);
+  assert.ok(!blast.back&&blast.flash&&!blast.drop);
+  assert.ok(tick(.02).back>0);
   me.alive=false;
   tick(.02);
   me.alive=true;
@@ -212,19 +258,18 @@ test('launcher advances one step for a single shot and three for a salvo',()=>{
   }
 });
 
-test('Fast emission and lamp tracks are registered to the current hand lens',async()=>{
-  const {kitLayout:layout}=await import('../public/art/baked/kit-layout.js');
-  const {handFlash,presentKit}=await loadFigures();
-  const hand=new T.Group(),cam=new T.PerspectiveCamera(57,16/9,.02,3);
-  presentKit(hand,{});
-  hand.updateMatrixWorld(true);
+test('Fast emission and lamp tracks are registered to the current hand lens',()=>{
+  const layout=kitLayout;
+  const hand=new T.Group(),cam=new T.PerspectiveCamera(handFov,16/9,.02,3);
   for(let slot=1;slot<=3;slot++){
+    presentKit(hand,{gun:slot});
+    hand.updateMatrixWorld(true);
     const {region:[x,y,w,h],centers,meter}=layout.guns[slot];
     assert.ok(x>=0&&y>=0&&x+w<=layout.height*1.1&&y+h<=layout.height*.7);
     const p=new T.Vector3(...handFlash[slot]).applyMatrix4(hand.matrixWorld).project(cam);
-    const tip=muzzle(slot,0,0);
-    assert.ok(Math.abs(tip.x-p.x*cam.aspect*.5)<.5/layout.height);
-    assert.ok(Math.abs(tip.y+p.y*.5)<.5/layout.height);
+    const [tx,ty]=layout.guns[slot].tip;
+    assert.ok(Math.abs(tx-(.1+p.x*cam.aspect*.5)*layout.height)<.001);
+    assert.ok(Math.abs(ty-(.1-p.y*.5)*layout.height)<.001);
     if(slot===1){
       assert.equal(centers.length,layout.cols*layout.rows);
       for(const [u,v,r] of centers)assert.ok(u>x&&v>y&&v<y+h&&r>u&&r<x+w);

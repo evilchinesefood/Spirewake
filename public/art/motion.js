@@ -28,6 +28,29 @@ const offset=new V();
 const frontGrip=[null,new V(-.047,-.085,-.235),new V(-.056,-.094,-.194),new V(-.072,-.117,-.176)];
 const rearGrip=new V(.012,-.108,.039);
 const shoulderToGrip=new V(),support=new V();
+const sight=new V(),forward=new V(),turnToSight=new Quaternion();
+// Separate the arm's aim from the chest lean. Keep the roll about the
+// model's own axis, even while the body is banking or landing.
+function pointAt(gun,direction,amount){
+  forward.set(0,0,-1).applyQuaternion(gun.quaternion);
+  turnToSight.setFromUnitVectors(forward,direction).multiply(gun.quaternion);
+  gun.quaternion.slerp(turnToSight,amount);
+}
+function lineUpShot(r,amount){
+  const gun=r.joints.gun,shot=r.discharge;
+  const yaw=r.launchYaw-r.yaw,cp=Math.cos(r.launchPitch);
+  sight.set(-Math.sin(yaw)*cp,Math.sin(r.launchPitch),-Math.cos(yaw)*cp);
+  // A visible ray ends at the server's contact point. Express it in the
+  // interpolated character's frame, allowing for the offset of the hands.
+  if((shot.kind==='beam'||shot.kind==='sniper')&&Number.isFinite(shot.ex)){
+    const pos=r.group.position,x=shot.ex-pos.x,z=shot.ez-pos.z;
+    const s=Math.sin(r.yaw),c=Math.cos(r.yaw);
+    goal.set(c*x-s*z,shot.ey-pos.y,s*x+c*z).sub(gun.position);
+    // For a surface inside the model, keep the original facing direction.
+    if(goal.dot(sight)>.86)sight.copy(goal).normalize();
+  }
+  pointAt(gun,sight,amount);
+}
 function fitSupport(r,release){
   const {chest,gun}=r.joints;
   support.set(-.313*r.frame.width,.342,0).applyQuaternion(chest.quaternion).add(chest.position);
@@ -74,7 +97,7 @@ function reset(r,p,state){
   r.alive=p.alive;r.wasGround=p.grounded;r.weapon=p.weapon;
   r.lastHit=r.lastShot=-1;r.pending=null;r.double=false;r.lead=1;r.jump=p.jumpAt;r.wall=p.wallReady;
   r.deathV=0;r.impact=r.force=0;r.hookAim=null;
-  r.shot=null;r.turn=0;
+  r.shot=r.discharge=null;r.turn=0;
   r.air=r.stride=r.dash=r.pull=r.jet=0;
   r.shotTime=r.hitTime=r.bounceTime=r.jumpTime=r.landTime=10;
   r.death=p.alive?0:Math.max(0,3-p.respawn);
@@ -97,6 +120,7 @@ function events(r,p,state,dt){
   for(const e of state.effects){
     if(e.owner===p.id&&e.id>r.lastShot&&Object.hasOwn(shotProfiles,e.kind)){
       r.lastShot=e.id;r.shotTime=0;r.shotKind=e.kind;r.shot=shotProfiles[e.kind];
+      r.discharge=e;r.launchYaw=p.yaw;r.launchPitch=p.pitch;
       r.weapon=p.weapon;r.pending=null;r.swapTime=1;
     }
     if(e.kind==='impact'&&e.victim===p.id&&e.id>r.lastHit){
@@ -281,6 +305,13 @@ export function pose(r,p,state,delta){
     -.335+kick-recovery+.035*swap+.036*run*footfall);
   rotate(gun,-.028+.625*r.pitch+lift-.54*swap-.42*pull-.57*dash-.37*fall+.097*run*footfall,
     trail+.034+.07*footfall*run+.22*dash+twist*.25,-.09-.23*swap-.103*run*tx-.65*settle+twist);
+  // Stabilize the ready pose, retaining some travel during locomotion.
+  // Leave holstering, hit reactions and the death animation unrestrained.
+  const steady=(1-fall)*(1-swap)*(1-clamp(hit))*(1-.17*Math.max(run,dash,pull,air));
+  const elevation=r.pitch+lift+shoulder*.36;
+  pointAt(gun,sight.set(0,Math.sin(elevation),-Math.cos(elevation)),steady);
+  const release=(1-ease(r.shotTime,.035,.105))*(1-fall)*(1-swap);
+  if(release)lineUpShot(r,release);
   fitSupport(r,Math.max(pull,fall));
   if(fall)gun.position.lerp(goal.set(.471,.17-.95*sink,.35),fall);
   for(let i=0;i<2;i++){

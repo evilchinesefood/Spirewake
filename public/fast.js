@@ -125,7 +125,7 @@ export async function createWorld(canvas,map='spire'){
     if(!kit.isConnected)canvas.after(kit,barrel.layer);
     const hidden=!me?.alive||!!view.zoom||state?.phase!=='playing';
     if(kit.hidden!==hidden)kit.hidden=hidden;
-    const tip=kit.hidden?null:muzzle(pose.gun,pose.offsetX,pose.back,pose.lift,pose.roll,pose.drop,pose.offsetY,pose.bank);
+    const tip=kit.hidden?null:muzzle(pose);
     barrel.update(pose.trigger,pose.gun,tip,frameDt,scale<.7,!motion);
     if(!me)return;
 
