@@ -75,7 +75,7 @@ export function createGameServer({host = '127.0.0.1'} = {}) {
       }
       const pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
       if (pathname === '/health' || pathname === '/network.json') {
-        const value = pathname === '/health' ? {game: 'twin-spire-ctf'} : {
+        const value = pathname === '/health' ? {game: 'spirewake'} : {
           lanOrigin: host === '0.0.0.0' ? lanAddress(server.address().port) : null,
         };
         response.writeHead(200, {'Content-Type': 'application/json'}).end(JSON.stringify(value));
@@ -185,9 +185,9 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
   const host = process.argv.includes('--lan') ? '0.0.0.0' : '127.0.0.1';
   const port = Number(process.env.PORT ?? 4178);
   const game = createGameServer({host});
-  game.on('error', error => { console.error('Could not start Unreal Quake 2026:', error.message); process.exitCode = 1; });
+  game.on('error', error => { console.error('Could not start Spirewake:', error.message); process.exitCode = 1; });
   game.listen(port, host, () => {
-    console.log('Play Unreal Quake 2026 at http://127.0.0.1:' + port);
+    console.log('Play Spirewake at http://127.0.0.1:' + port);
     if (host === '0.0.0.0') console.log('Same-network players can open', lanAddress(port));
   });
 }

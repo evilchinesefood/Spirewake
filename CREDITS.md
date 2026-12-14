@@ -1,4 +1,4 @@
-# Twin Spire • Foundry audio credits
+# Spirewake • Foundry audio credits
 
 Each row identifies one playable cue. Source IDs point to the exact recordings and terms below.
 Created elements include original text performances rendered with Kokoro, synthesized percussion,

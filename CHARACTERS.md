@@ -1,4 +1,4 @@
-# Ironbound characters for Unreal Quake 2026
+# Ironbound characters for Spirewake
 
 Bastion, Wraith and Jackal are cosmetic variants. Each human chooses a suit in Match setup. A bot filling an empty seat uses its default suit. Both teams have all three looks in the default roster. In team modes the armor and badges show red or blue paint. In solo Deathmatch all other pilots use enemy paint. The selected look persists through respawns and rematches. Movement, weapon balance, damage volumes and match rules are unchanged.
 
@@ -60,6 +60,6 @@ Run `npm test` for the game suite. The thirteen checks in `tests/motion.test.js`
 
 The before images use revision `e104b77`. The old build had one design per team color, so all three comparisons use that same original suit in the corresponding slot. The camera and spawn positions match across each pair. The clip uses the Fast game renderer at a fixed 1280 × 720 for capture. Idle and the closing 4v4 replay play at normal speed. The controlled movement, weapon and hit drills play at half speed. The grapple uses synchronized camera panels so the suits stay visible at the shared anchor. The final sequence follows a scripted pilot against and alongside seven bots using recorded match states. Capture and encoding speeds are separate from live FPS.
 
-To reproduce the stills with the server and Playwright set up as described in the README, run `node tools/character-stills.cjs /tmp/suits gl` and `node tools/character-stills.cjs /tmp/suits fast`. Use the same `ORIGIN` and `CHROMIUM` variables as the benchmark.
+To reproduce the stills with the server and Playwright set up as described in the [development guide](docs/development.md), run `node tools/character-stills.cjs /tmp/suits gl` and `node tools/character-stills.cjs /tmp/suits fast`. Use the same `ORIGIN` and `CHROMIUM` variables as the benchmark.
 
 The final uncapped Chromium 156 playtest used Fast mode in a 1280 × 720 viewport, with a 507 × 285 adaptive 3D buffer at the end of the run. The live match averaged 105.9 FPS over 30.1 seconds. The slowest of 30 complete one-second intervals was 65 FPS. Median frame time was 8.5 ms and the 99th percentile was 25.0 ms. Of 3,191 frame intervals, 113 exceeded 16.7 ms. This host had software WebGL only, so the High screenshots show appearance and hardware WebGL performance remains unverified.

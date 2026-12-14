@@ -54,7 +54,7 @@ export function setupMenu(initial,onChange) {
     $('difficulty-info').textContent=difficultyHints[difficulty];
     $('lobby-difficulty').textContent=$('pause-difficulty').textContent=DIFFICULTIES[difficulty]+' bots';
     document.body.dataset.arena=map;
-    document.title=arena+' • '+name+' • Unreal Quake 2026';
+    document.title='Spirewake • '+arena+' • '+name;
     $('world').setAttribute('aria-label',arena+' arena');
     $('arena-title').setAttribute('aria-label',arena);
     $('arena-first').textContent=first;

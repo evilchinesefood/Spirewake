@@ -1,4 +1,4 @@
-# Unreal Quake 2026 graphics credits
+# Spirewake graphics credits
 
 This inventory covers the graphics passes since `fc5e28b`. All new meshes were built in the project. The six externally sourced files are surface scans from Poly Haven. The game loads local copies and needs no external asset service.
 

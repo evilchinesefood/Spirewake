@@ -1,9 +1,9 @@
 {
-  "name": "Twin Spire CTF",
+  "name": "Spirewake",
   "image": "mcr.microsoft.com/devcontainers/javascript-node:1-22-bookworm",
   "postCreateCommand": "npm ci",
   "forwardPorts": [4178],
   "portsAttributes": {
-    "4178": { "label": "Twin Spire CTF", "onAutoForward": "notify", "protocol": "http" }
+    "4178": { "label": "Spirewake", "onAutoForward": "notify", "protocol": "http" }
   }
 }

@@ -18,7 +18,7 @@ for(const folder of ['game','shared'])await cp(folder,join(root,folder),{recursi
 await mkdir(join(root,'vendor'),{recursive:true});
 for(const file of ['three.module.js','three.core.js'])await cp('node_modules/three/build/'+file,join(root,'vendor',file));
 await cp('node_modules/three/LICENSE',join(root,'vendor/three-license.txt'));
-for(const file of ['CREDITS.md','ASSETS.md','CHARACTERS.md'])await cp(file,join(root,file));
+for(const file of ['CREDITS.md','ASSETS.md','CHARACTERS.md','NOTICES.md'])await cp(file,join(root,file));
 for(const file of await readdir(root,{recursive:true})){
   if(!file.endsWith('.js')||file.startsWith('vendor/'))continue;
   const path=join(root,file);

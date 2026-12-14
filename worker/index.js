@@ -168,7 +168,7 @@ export async function join(peer,url,db,ctx){
 export default {
   async fetch(request,env,ctx){
     const url = new URL(request.url);
-    if(url.pathname==='/health')return Response.json({game:'twin-spire-ctf',rooms:!!env.DB,revision:4});
+    if(url.pathname==='/health')return Response.json({game:'spirewake',rooms:!!env.DB,revision:4});
     if(url.pathname==='/network.json')return Response.json({lanOrigin:null});
     if(url.pathname!=='/socket'){
       return env.ASSETS.fetch(request);

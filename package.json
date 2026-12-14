@@ -1,7 +1,9 @@
 {
-  "name": "twin-spire-ctf",
+  "name": "spirewake",
   "version": "1.0.0",
   "private": true,
+  "description": "Spirewake, an eight-player browser arena shooter with grapple movement, bots and online rooms.",
+  "license": "UNLICENSED",
   "type": "module",
   "scripts": {
     "start": "node server.js",

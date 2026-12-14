@@ -5,3 +5,15 @@ node_modules/
 __pycache__/
 
 dist/
+
+# Machine-local configuration and deployment state
+.env
+.env.*
+!.env.example
+.dev.vars*
+.openai/
+.wrangler/
+*.pem
+*.key
+coverage/
+test-results/
