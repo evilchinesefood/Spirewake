@@ -1,19 +1,32 @@
-name: Cloud check
-on: [workflow_dispatch]
+name: Game checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  demo:
+  game:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    container: mcr.microsoft.com/devcontainers/javascript-node:1-22-bookworm
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
       - run: npm ci
       - run: npm test
-      - name: Start the demo and load its browser assets
+      - name: Check the hosted build without publishing
+        run: SITE_PROJECT_ID=local-check npm run build
+      - name: Check the local game server
         run: |
-          npm start &
-          curl --retry 8 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:4178/health
-          curl -fsS http://127.0.0.1:4178/ | grep 'Twin Spire CTF'
+          node server.js &
+          pid=$!
+          trap 'kill "$pid"' EXIT
+          curl --retry 8 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:4178/health | grep -F '"game":"spirewake"'
+          curl -fsS http://127.0.0.1:4178/ | grep -F '<title>Spirewake'
           curl -fsS http://127.0.0.1:4178/vendor/three.module.js -o /dev/null
