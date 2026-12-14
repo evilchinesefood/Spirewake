@@ -38,7 +38,7 @@ The [player guide](docs/playing.md) covers movement routes, scoring, bot difficu
 
 ## Run locally
 
-Use **Node.js 22.13 or newer**. From the repository root run
+Use **Node.js 22.13 or newer**. Run these commands from the project folder.
 
 ```sh
 npm ci
@@ -48,6 +48,8 @@ npm start
 Open [localhost on port 4178](http://127.0.0.1:4178/). No cloud account or database is needed for local play. To host on a trusted network, use `npm run lan` instead. On macOS, after installing dependencies, **Play.command** starts a local game and **Host LAN.command** hosts on port 4179.
 
 ## Work on the game
+
+The source ZIP includes the full game. Clone the repository for the [optional replay videos](docs/development.md#source-archives-and-replays).
 
 Run `npm test` for simulation, networking and client tests. The [development guide](docs/development.md) includes browser checks, bot benchmarks, graphics profiling, asset generation and hosted builds.
 

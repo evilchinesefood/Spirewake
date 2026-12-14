@@ -1,19 +1,21 @@
-import {cp,readFile,writeFile,mkdir,readdir,access} from 'node:fs/promises';
+import {cp,readFile,writeFile,mkdir,readdir,access,rm} from 'node:fs/promises';
 import {build} from 'esbuild';
-import {join} from 'node:path';
+import {join,sep} from 'node:path';
 // One deployment identity per installation. Keep it out of the public checkout.
 const manifest = process.env.SITE_PROJECT_ID
   ? {project_id:process.env.SITE_PROJECT_ID,d1:'DB'}
   : JSON.parse(await readFile('.openai/hosting.json','utf8'));
 if(!manifest.project_id || manifest.d1!=='DB' || manifest.static)throw Error('Expected a Worker site with the DB binding.');
+// Drop previous build output so renamed assets cannot leak into a release.
+await rm('dist',{recursive:true,force:true});
 const root='dist/client';
 await mkdir(root,{recursive:true});
 await mkdir('dist/.openai',{recursive:true});
 await writeFile('dist/.openai/hosting.json',JSON.stringify(manifest,null,2)+'\n');
 await cp('drizzle','dist/drizzle',{recursive:true});
-// Exclude local screencasts and other untracked review material.
+// Keep the optional replay viewers out of the hosted game on every platform.
 const media=new Set(['afterburn','gunfire','ironbound','reactor','replay']);
-await cp('public',root,{recursive:true,filter:src=>!media.has(src.split('/')[1])});
+await cp('public',root,{recursive:true,filter:src=>!media.has(src.split(sep)[1])});
 for(const folder of ['game','shared'])await cp(folder,join(root,folder),{recursive:true});
 await mkdir(join(root,'vendor'),{recursive:true});
 for(const file of ['three.module.js','three.core.js'])await cp('node_modules/three/build/'+file,join(root,'vendor',file));

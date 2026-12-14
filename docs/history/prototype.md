@@ -1,6 +1,6 @@
 # Spirewake • Twin Spire prototype
 
-> Historical design notes for the first arena. See the [current guide](./README.md) for the shipped game.
+> Historical design notes for the first arena. See the [current guide](../../README.md) for the shipped game.
 
 ## First playable match
 

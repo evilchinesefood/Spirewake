@@ -1,8 +1,8 @@
 # Spirewake • Twin Spire prototype implementation plan
 
-> Historical design notes for the first arena. See the [current guide](../../../README.md) for the shipped game.
+> Historical design notes for the first arena. See the [current guide](../../README.md) for the shipped game.
 
-Build the local desktop game described in [the demo design](../../../Demo-design.md). The server owns each private room's eight slots, two flags, projectiles, scores, and intermission. The Three.js client sends input and draws snapshots. The map module supplies geometry to the server and renderer.
+Build the local desktop game described in [the demo design](prototype.md). The server owns each private room's eight slots, two flags, projectiles, scores, and intermission. The Three.js client sends input and draws snapshots. The map module supplies geometry to the server and renderer.
 
 ## Work and interfaces
 

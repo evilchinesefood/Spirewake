@@ -2,9 +2,9 @@
 
 [Local setup](../README.md#run-locally) · [Player guide](playing.md)
 
-## Development
+## Local server
 
-Use Node.js 22 or newer. On a fresh checkout run `npm ci`. Run `npm test` for match and multiplayer checks. Set `PORT` to use another port. The default server listens on loopback. Run `npm run lan` to listen on this Mac's network interfaces.
+Follow the [setup instructions](../README.md#run-locally), then run `npm test` to check the simulation, rooms and client. The server listens on loopback by default. Set `PORT` to change the port or run `npm run lan` to accept connections on the local network.
 
 The client predicts movement between server updates using the same movement code as the server. The server decides hits, scores and flag ownership. For a private reverse proxy that rewrites the Host header, set `GAME_PREVIEW_ORIGIN` to its exact HTTPS origin without a trailing slash.
 
@@ -15,6 +15,12 @@ The Node server keeps players together in memory. The Sites build runs the same 
 If a room connection fails before the first server response, the game can start a local match against seven bots. The **Local bots** indicator shows when this happens. Invitations are disabled for local play. Leave the match and retry to reach an online room.
 
 For a hosted build, run `npm ci`, then `SITE_PROJECT_ID=your_project_id npm run build` with Node 22.13 or later. The build writes the Worker entry in `dist/server/index.js`, the browser assets under `dist/client`, the hosting manifest under `dist/.openai` and ordered D1 migrations under `dist/drizzle`. Include the migration journal when packaging. The ordinary `npm start` and `npm run lan` commands need no cloud bindings.
+
+## Source archives and replays
+
+Run `git archive --format=zip --prefix=Spirewake/ -o ../Spirewake.zip HEAD` to package the game without the optional showcase recordings. The archive supports local play, tests and the hosted build.
+
+A full Git clone also includes five replay viewers. Start the local server and open [Twin Spire](http://127.0.0.1:4178/replay/watch.html), [The Reactor](http://127.0.0.1:4178/reactor/watch.html), [Ironbound](http://127.0.0.1:4178/ironbound/watch.html), [Gunfire](http://127.0.0.1:4178/gunfire/watch.html) or [Afterburn](http://127.0.0.1:4178/afterburn/watch.html). Each viewer includes a downloadable MP4.
 
 ## Bot benchmark
 

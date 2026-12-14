@@ -1,0 +1,9 @@
+# Replay videos, segments and viewers are optional extras in a full clone.
+public/afterburn export-ignore
+public/gunfire export-ignore
+public/ironbound export-ignore
+public/reactor export-ignore
+public/replay export-ignore
+
+# Keep Unix line endings for the macOS launchers.
+*.command text eol=lf
