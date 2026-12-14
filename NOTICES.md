@@ -1,6 +1,8 @@
 # Spirewake credits and terms
 
-The original game code and artwork are reserved by their respective rights holders unless a file or credit below specifies a license. Public access to the repository does not grant a general open-source license. The npm package is private to prevent accidental registry publication.
+The [Zero-Clause BSD license](LICENSE) covers the original Spirewake code, documentation, art and audio to the extent that Dave Ayers owns the rights. Commercial use is welcome. No credit to Dave Ayers or Spirewake is required.
+
+Third-party content and adaptations governed by separate licenses retain the terms below. In particular, preserve attribution for the explosion samples and announcer where applicable. The Reactor gameplay clip includes its own CC BY-SA 4.0 notice. The npm private flag only prevents accidental registry publication.
 
 | Material | Source and terms |
 | --- | --- |

@@ -60,6 +60,8 @@ Run `npm test` for simulation, networking and client tests. The [development gui
 | [worker](worker/) and [drizzle](drizzle/) | Hosted rooms and database migrations |
 | [tests](tests/) and [tools](tools/) | Automated checks, benchmarks and asset pipelines |
 
-## Credits and reuse
+## License
 
-See [graphics](ASSETS.md), [characters](CHARACTERS.md), [sound and voice](CREDITS.md) and [third-party notices](NOTICES.md). The assembled announcer bank is licensed under CC BY-SA 4.0. No general reuse license has been granted for the original game code or artwork.
+Use, modify, sell or redistribute Spirewake’s original code, documentation and assets for free under the [Zero-Clause BSD license](LICENSE). You don’t have to credit Dave Ayers or Spirewake, include a license notice for the original work, or share your changes.
+
+Third-party material keeps its own terms. If you redistribute the complete game, keep the [third-party notices](NOTICES.md), [font license](public/fonts/OFL.txt) and [audio credits](CREDITS.md). The adapted announcer bank is CC BY-SA 4.0. See the [graphics](ASSETS.md) and [character](CHARACTERS.md) inventories for asset origins.

@@ -58,7 +58,7 @@ Run `npm test` for the game suite. The thirteen checks in `tests/motion.test.js`
 
 ### Original Ironbound capture and timings
 
-The before images use revision `e104b77`. The old build had one design per team color, so all three comparisons use that same original suit in the corresponding slot. The camera and spawn positions match across each pair. The clip uses the Fast game renderer at a fixed 1280 × 720 for capture. Idle and the closing 4v4 replay play at normal speed. The controlled movement, weapon and hit drills play at half speed. The grapple uses synchronized camera panels so the suits stay visible at the shared anchor. The final sequence follows a scripted pilot against and alongside seven bots using recorded match states. Capture and encoding speeds are separate from live FPS.
+The before images use revision `09b70d6`. The old build had one design per team color, so all three comparisons use that same original suit in the corresponding slot. The camera and spawn positions match across each pair. The clip uses the Fast game renderer at a fixed 1280 × 720 for capture. Idle and the closing 4v4 replay play at normal speed. The controlled movement, weapon and hit drills play at half speed. The grapple uses synchronized camera panels so the suits stay visible at the shared anchor. The final sequence follows a scripted pilot against and alongside seven bots using recorded match states. Capture and encoding speeds are separate from live FPS.
 
 To reproduce the stills with the server and Playwright set up as described in the [development guide](docs/development.md), run `node tools/character-stills.cjs /tmp/suits gl` and `node tools/character-stills.cjs /tmp/suits fast`. Use the same `ORIGIN` and `CHROMIUM` variables as the benchmark.
 
